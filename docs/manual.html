@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>文献下载工具 使用说明</title>
+<style>
+  @page { size: A4; margin: 15mm 16mm 17mm 16mm;
+          @bottom-center { content: "文献下载工具 使用说明 · 第 " counter(page) " 页"; font: 8pt "Microsoft YaHei", sans-serif; color: #8a8f98; } }
+  :root { --ink: #1f2328; --muted: #5b6370; --line: #d8dde3; --accent: #1d4ed8; --soft: #eef3fd; --warn-bg: #fff7e6; --warn: #92400e; }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin: 0; color: var(--ink); background: #fff; font: 10.5pt/1.65 "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif; }
+  .page { max-width: 178mm; margin: 0 auto; }
+  header { border-bottom: 2px solid var(--accent); padding-bottom: 8px; margin-bottom: 14px; display: flex; align-items: flex-end; justify-content: space-between; }
+  header h1 { font-size: 21pt; margin: 0; letter-spacing: 0.5px; }
+  header h1 span { font-size: 11pt; color: var(--muted); font-weight: normal; margin-left: 8px; }
+  header .ver { color: var(--muted); font-size: 9pt; text-align: right; line-height: 1.5; }
+  h2 { font-size: 13.5pt; margin: 20px 0 8px; padding-left: 9px; border-left: 4px solid var(--accent); line-height: 1.3; break-after: avoid; }
+  h2 small { font-size: 9.5pt; color: var(--muted); font-weight: normal; margin-left: 6px; }
+  p { margin: 6px 0; }
+  ol, ul { margin: 6px 0; padding-left: 22px; }
+  li { margin: 3px 0; }
+  code, .path { font-family: Consolas, "Microsoft YaHei", monospace; font-size: 9.5pt; background: #f3f4f6; border: 1px solid #e5e7eb; border-radius: 3px; padding: 0 4px; }
+  b.btn { display: inline-block; font-weight: normal; border: 1px solid #b8bec6; border-radius: 3px; background: #f7f8fa; padding: 0 6px; line-height: 1.45; font-size: 9.5pt; }
+  .lead { font-size: 11pt; margin: 4px 0 8px; }
+  .box { border: 1px solid var(--line); background: var(--soft); border-radius: 6px; padding: 8px 12px; margin: 10px 0; break-inside: avoid; }
+  .box.warn { background: var(--warn-bg); border-color: #f3d39b; }
+  .box.warn strong { color: var(--warn); }
+  .box p:first-child, .box ul:first-child { margin-top: 0; }
+  .box p:last-child, .box ul:last-child { margin-bottom: 0; }
+  figure { margin: 10px 0 12px; text-align: center; break-inside: avoid; }
+  figure img { max-width: 100%; border: 1px solid var(--line); border-radius: 4px; }
+  figcaption { color: var(--muted); font-size: 8.5pt; margin-top: 3px; }
+  .w-installer img { width: 78mm; }
+  .w-wizard img { width: 70mm; }
+  .w-main img { width: 160mm; }
+  .w-choose img { width: 130mm; }
+  .w-settings img { width: 66mm; }
+  .w-help img { width: 70mm; }
+  .w-alert img { width: 62mm; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 9.5pt; break-inside: avoid; }
+  th, td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
+  th { background: #f3f5f8; font-weight: bold; }
+  td:first-child { white-space: nowrap; }
+  .ok { color: #15803d; } .wa { color: #b45309; } .er { color: #b91c1c; } .dim { color: #6b7280; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .side { display: grid; gap: 12px; align-items: start; break-inside: avoid; }
+  .side figure { margin: 4px 0 0; }
+  .side.r { grid-template-columns: 1fr auto; }
+  .side.l { grid-template-columns: auto 1fr; }
+  .side table { margin-top: 4px; }
+  .keep, .qa div { break-inside: avoid; }
+  .qa dt { font-weight: bold; margin-top: 8px; }
+  .qa dd { margin: 2px 0 0 0; }
+  .small { font-size: 9pt; color: var(--muted); }
+  .break { break-before: page; }
+  @media screen { body { background: #e9ecef; } .page { background: #fff; padding: 16mm; margin: 12px auto; box-shadow: 0 1px 4px rgba(0,0,0,.15); } }
+</style>
+</head>
+<body>
+<div class="page">
+
+<header>
+  <h1>文献下载工具 <span>LitDownloader</span></h1>
+  <div class="ver">使用说明 · 测试版 0.10.4<br>Windows 10 / 11（64 位）</div>
+</header>
+
+<p class="lead">把 DOI 或文献题目粘贴进去，它会用<strong>你所在学校的订阅权限</strong>打开出版社网页，把 PDF 下载下来，保存到文件夹或 Zotero。</p>
+<ul>
+  <li>DOI、DOI 链接、文献题目、整条参考文献都可以，一行一篇，可以混着贴。</li>
+  <li>PDF 自动命名为“作者_年份_题目.pdf”，同时生成 EndNote、NoteExpress、Zotero 等都能导入的题录文件。</li>
+  <li>需要学校登录或人机验证时会提醒你，由你本人完成，之后自动继续。</li>
+</ul>
+<div class="box">
+  <p>这是<strong>测试版</strong>。用的时候遇到任何问题、觉得哪里不好用，都请告诉我（怎么反馈见最后一节）。程序里点 <b class="btn">帮助</b>（或按 F1）也能随时看到快速上手和常见问题。</p>
+</div>
+
+<h2>使用前请注意</h2>
+<ol>
+  <li>只用于下载你所在学校<strong>有权访问</strong>的文献，登录时用你自己的账号。本工具不提供、也不绕过任何访问权限。</li>
+  <li>多数出版社禁止系统性批量下载。请控制数量，保留默认的下载间隔；使用不当（例如学校 IP 被出版社限制）的后果由使用者承担。</li>
+  <li>工具不会自动处理验证码，遇到时需要你本人在浏览器里完成。</li>
+</ol>
+<p class="small">支持的出版社：ACM、ACS、AIP、AMS、Annual Reviews、APS、Copernicus、Elsevier、Frontiers、IEEE、IOP、MDPI、Oxford、PLOS、PNAS、Royal Society、RSC、Science、Springer Nature、Wiley、World Scientific。订阅内容需要学校已购买，并且学校支持在出版社网页上用“机构登录”（国内多为 CARSI）访问。</p>
+
+<h2>1. 安装 <small>约 1 分钟</small></h2>
+<div class="side r">
+<ol>
+  <li>双击 <code>文献下载工具-0.10.4-安装包.exe</code>（从 <span class="path">github.com/nianqswd/litdownloader</span> 的 Releases 页面下载的，文件名是 <code>LitDownloader-0.10.4-setup.exe</code>）。</li>
+  <li>如果弹出蓝色的“Windows 已保护你的电脑”，点“更多信息”，再点“仍要运行”。这是因为安装包没有购买数字签名。</li>
+  <li>选择安装位置（默认 <span class="path">C:\Users\你的用户名\LitDownloader</span>，可以点 <b class="btn">浏览…</b> 换），点 <b class="btn">安装</b>。不需要管理员权限，也不需要事先安装 Python。</li>
+  <li>程序还要下载一个约 540 MB 的浏览器组件（只下载一次，完成首次设置后在后台自动下载）。C 盘空间紧张的话，可以勾选“把浏览器组件放到别的位置”，选一个其他磁盘上的文件夹。</li>
+  <li>装好后，桌面和开始菜单里会出现“文献下载工具”。</li>
+</ol>
+<figure class="w-installer"><img src="images/installer.png" alt="安装程序窗口"><figcaption>安装程序</figcaption></figure>
+</div>
+
+<div class="keep">
+<h2>2. 第一次设置</h2>
+<div class="side r">
+<div>
+<p>第一次打开时会出现设置向导：</p>
+<ol>
+  <li><strong>学校 / 机构</strong>：填全称，可以输入几个字再从下拉列表里选。要和出版社登录页上选学校时显示的名字一致。</li>
+  <li><strong>保存到哪里</strong>：不用 Zotero 的选“只存到文件夹”，默认存到 <span class="path">LitDownloader\library</span>，可以点 <b class="btn">选择…</b> 换成别的文件夹。用 Zotero 的见第 7 节。</li>
+  <li><strong>浏览器组件</strong>：保留勾选“完成设置后在后台下载浏览器组件”，第一次下载文献时就不用等它了。</li>
+  <li>勾选“我已了解并同意以上须知”，点 <b class="btn">完成</b>。随后会打开“快速上手”。</li>
+</ol>
+<p>以后都可以在主窗口的 <b class="btn">设置</b> 里改（见第 6 节）。</p>
+</div>
+<figure class="w-wizard"><img src="images/wizard.png" alt="首次设置向导"><figcaption>首次设置向导</figcaption></figure>
+</div>
+</div>
+
+<h2>3. 下载文献</h2>
+<figure class="w-main"><img src="images/main.png" alt="主窗口"><figcaption>主窗口：上面粘贴，中间是列表；黄色提示条表示需要你到浏览器里操作，右下角是进度</figcaption></figure>
+<ol class="keep">
+  <li>把 DOI 或题目粘贴到最上面的输入框，一行一篇。</li>
+  <li>点 <b class="btn">加入列表</b>，它们会出现在下面的列表里。<br>
+      也可以先复制，再直接点 <b class="btn">粘贴并加入</b>。<strong>只粘贴、不加入列表，是不会下载的。</strong></li>
+  <li>点 <b class="btn">▶ 开始下载</b>。</li>
+</ol>
+<p>有 Excel / CSV / TXT 文献清单时，点 <b class="btn">导入清单文件…</b>。Excel 和 CSV 里需要有一列 DOI；TXT 每行一篇。</p>
+<p>按题目查找时，如果拿不准是哪一篇，状态会显示“<span class="wa">待选择 ←双击</span>”。双击这一行，选出正确的那篇（都不对就点“都不是”）：</p>
+<figure class="w-choose"><img src="images/choose.png" alt="选择匹配的文献"><figcaption>选择匹配的文献</figcaption></figure>
+
+<h2>4. 下载过程中需要你做的</h2>
+<div class="box warn">
+  <ul>
+    <li><strong>浏览器组件没下载完时要先等它：</strong>组件约 540 MB，只下载这一次。主窗口底部的状态栏显示下载进度；中断了会从中断处继续。下载慢的话见第 10 节。</li>
+    <li><strong>会打开一个浏览器窗口，下载过程中请不要关掉它</strong>，可以最小化。</li>
+    <li><strong>学校登录：</strong>第一次访问某个出版社时，浏览器会打开学校的登录页，请你本人登录。登录状态会保存下来，之后一般不用再登。</li>
+    <li><strong>人机验证：</strong>浏览器会切到最前面，屏幕右下角弹出提示卡片（见下图），主窗口上方也会出现黄色提示条。你在浏览器里完成验证后，下载会自动继续，卡片自动消失。浏览器被挡住时，点卡片上的 <b class="btn">显示浏览器</b>。</li>
+  </ul>
+</div>
+<div class="side r">
+<div>
+<p>提示卡片写明了要做什么、是哪篇文献、已经等了多久：</p>
+<ul>
+  <li><b class="btn">显示浏览器</b>：把下载浏览器切到最前面；</li>
+  <li><b class="btn">稍后</b>：先关掉卡片，过几分钟还没完成会再提醒；</li>
+  <li>“跳过这一篇”：学校没有权限、不想等时用，继续下一篇。</li>
+</ul>
+<p>一篇处理得比较久时也会出现类似的卡片。</p>
+</div>
+<figure class="w-alert"><img src="images/alert.png" alt="需要人机验证时的提示卡片"><figcaption>需要人机验证时的提示</figcaption></figure>
+</div>
+<p>下载期间可以照常用电脑。一篇处理超过 5 分钟还没下载成功，会先跳过、继续下一篇（显示“超时，已先跳过”），等你验证或登录的时间不算在内。浏览器空闲 60 分钟后会自动关闭，下次下载时再自动打开。</p>
+
+<h2>5. 下载结果</h2>
+<p>PDF 保存在你设置的文件夹里（默认 <span class="path">C:\Users\你的用户名\LitDownloader\library</span>）。同一个文件夹里还有 <code>references.bib</code>、<code>references.ris</code> 和 <code>index.csv</code>，可以导入 EndNote、NoteExpress 等软件。双击“完成”的条目可以直接打开 PDF；点 <b class="btn">更多</b> → “打开最近一次的报告”可以看本次下载的结果汇总。</p>
+<table>
+  <tr><th>状态</th><th>意思 / 怎么办</th></tr>
+  <tr><td class="ok">完成</td><td>已下载并保存。</td></tr>
+  <tr><td class="ok">已有，未重复下载</td><td>文件夹或 Zotero 里已经有这篇，跳过了。</td></tr>
+  <tr><td class="wa">需要你操作</td><td>到浏览器里完成登录或人机验证（见第 4 节）。</td></tr>
+  <tr><td class="wa">待选择 ←双击</td><td>题目对应多篇文献，双击这一行选出正确的。</td></tr>
+  <tr><td class="er">未找到 DOI</td><td>按题目没查到。中文文献、网页、专利一般查不到；有 DOI 的话直接粘贴 DOI。</td></tr>
+  <tr><td class="dim">不支持的出版社 · 未订阅（跳过）· 学校未订阅该刊</td><td>这个出版社不在支持范围，或者学校没有买这个出版社 / 这本期刊。</td></tr>
+  <tr><td class="er">超时，已先跳过</td><td>处理太久被先跳过了。点 <b class="btn">重试未成功的</b> 再试；也可以右键“打开文献网页”看看能不能打开 PDF。</td></tr>
+  <tr><td class="er">验证/登录未完成 · 未获取到 PDF · 失败</td><td>可以点 <b class="btn">重试未成功的</b> 再试一次。反复失败请反馈给我。</td></tr>
+</table>
+
+<h2>6. 设置</h2>
+<p>点主窗口右上角的 <b class="btn">设置</b>。设置分成几页，改完点 <b class="btn">保存</b>：</p>
+<table>
+  <tr><th>页</th><th>可以改什么</th></tr>
+  <tr><td>基本</td><td>学校 / 机构；下载节奏；一篇超过多久先跳过（默认 5 分钟）；下载完是否关闭浏览器。</td></tr>
+  <tr><td>保存位置</td><td>只存到文件夹 / 存入 Zotero / 两者都要；存到哪个文件夹；存到 Zotero 的哪个分类。</td></tr>
+  <tr><td>网络</td><td>分两项。<strong>下载浏览器</strong>（打开出版社和学校网页）默认<strong>不使用代理</strong>，直接连接；你的网络必须经代理（VPN、加速器）才能访问外网时，改成“跟随系统代理”或“使用指定的代理”。<strong>下载浏览器组件、按题目查 DOI</strong> 默认“自动”：Windows 设置了代理就走代理，连不上再直连。点“测试”会检查两项连接，并测出组件下载速度。</td></tr>
+  <tr><td>出版社</td><td>勾选学校没有订阅的出版社，以后自动跳过。</td></tr>
+  <tr><td>浏览器组件</td><td>是否已就绪、下载进度和速度；<b class="btn">现在下载</b> / <b class="btn">停止</b>（再下载时从中断处继续）；更改存放位置；网络不好时 <b class="btn">导入…</b> 在别处下载好的组件（见第 10 节）。</td></tr>
+  <tr><td>文件位置</td><td>下载的文献、任务记录和报告、日志、浏览器组件、登录状态、设置文件分别在哪里，点“打开”直接查看。</td></tr>
+  <tr><td>关于</td><td>版本号和每个版本的更新记录；“复制版本信息”在反馈问题时用。</td></tr>
+</table>
+<figure class="w-settings"><img src="images/settings.png" alt="设置窗口：浏览器组件页"><figcaption>设置 → 浏览器组件</figcaption></figure>
+
+<h2>7. 存入 Zotero <small>可选</small></h2>
+<p>不需要账号、密钥或插件，只要满足三点：</p>
+<ol>
+  <li>电脑上装了 Zotero 7 或更新的版本，并且开着；</li>
+  <li>Zotero 里“编辑 → 设置 → 高级”勾选了“允许此计算机上的其他应用程序与 Zotero 通信”；</li>
+  <li>Zotero 左侧选中的是“我的文库”或其中的某个分类（不能是群组文库）。</li>
+</ol>
+<p>然后在“设置 → 保存位置”里把保存方式改成“存入 Zotero”或“两者都要”，点 <b class="btn">检查 Zotero 连接</b>，它会逐项检查并告诉你哪里要改。文献默认存到 Zotero 里当前选中的位置。</p>
+
+<h2>8. 让 AI 助手帮你下载 <small>可选</small></h2>
+<div class="side r">
+<div>
+<p>如果你用 Claude Code、Codex 等能在电脑上运行命令的 AI 助手，可以让它替你下载。点 <b class="btn">帮助</b> → “让 AI 助手调用”：</p>
+<ol>
+  <li>点 <b class="btn">复制给 AI 的话</b>，粘贴到 AI 助手的对话框里；</li>
+  <li>在后面写上要下载的 DOI 或题目，发送。</li>
+</ol>
+<p>AI 会先读程序附带的说明文件（<span class="path">LitDownloader\app\SKILL.md</span>），再用命令下载，进度同样显示在主窗口里。下载浏览器仍然会出现在你的桌面上，登录和人机验证仍然由你本人完成。</p>
+</div>
+<figure class="w-help"><img src="images/help-ai.png" alt="帮助：让 AI 助手调用"><figcaption>帮助 → 让 AI 助手调用</figcaption></figure>
+</div>
+
+<h2>9. 升级和卸载</h2>
+<ul>
+  <li><strong>升级：</strong>直接运行新版安装包。设置、登录状态和下载的文献都会保留。当前版本号和更新内容在“设置 → 关于”里。</li>
+  <li><strong>卸载：</strong>Windows 设置 → 应用 → 已安装的应用 → “文献下载工具” → 卸载。<br>
+      卸载时会问是否同时删除浏览器组件、登录状态和设置：以后还想用就选“否”，重新安装后可以直接接着用。<strong>下载的文献不会被删除</strong>，不需要时请自己删掉 library 文件夹。</li>
+</ul>
+
+<h2>10. 常见问题</h2>
+<dl class="qa">
+  <div><dt>杀毒软件提示有风险，或者拦截了安装？</dt>
+  <dd>请把提示截图发给我，不要为了它关闭杀毒软件。</dd></div>
+  <div><dt>第一次点“开始下载”后很久没反应？</dt>
+  <dd>多半是在等浏览器组件（约 540 MB）下载完。主窗口底部的状态栏显示进度；“设置 → 浏览器组件”里能看到速度和还要多久。</dd></div>
+  <div><dt>浏览器组件下载很慢，或者下载失败？</dt>
+  <dd>组件只下载一次，联网方式和打开出版社网页是分开的，默认“自动”（Windows 设置了代理就走代理，连不上再直连）。
+    <ol>
+      <li>到“设置 → 网络”最下面点“测试”，能看到每种方式的下载速度。慢的话，把“下载浏览器组件、按题目查 DOI 时怎样联网”改成更快的那种（例如“使用指定的代理”，填代理软件的地址和端口）。</li>
+      <li>在“设置 → 浏览器组件”里可以随时点 <b class="btn">停止</b>；再点 <b class="btn">现在下载</b> 会从中断处继续，不用从头下。</li>
+      <li>实在下不下来：在网络好的地方（另一台电脑、换个网络）打开“浏览器组件”页上写的下载地址，下载 <code>cloakbrowser-windows-x64.zip</code>（约 540 MB），再点 <b class="btn">导入…</b> 选这个压缩包。这台电脑完全不能上网时，把同一页上的 <code>SHA256SUMS</code> 和 <code>SHA256SUMS.sig</code> 也下载下来，和压缩包放在同一个文件夹里。也可以导入另一台电脑上本程序已经下载好的组件文件夹（<code>chromium-…</code>）。</li>
+    </ol></dd></div>
+  <div><dt>出版社页面打不开？</dt>
+  <dd>下载浏览器默认不走系统代理。如果你的网络必须经代理才能访问外网，到“设置 → 网络”里改成“跟随系统代理”（或“使用指定的代理”并填地址），保存后重新下载。</dd></div>
+  <div><dt>不小心把下载用的浏览器关了？</dt>
+  <dd>没关系，再点 <b class="btn">▶ 开始下载</b>（或 <b class="btn">重试未成功的</b>）会重新打开它。</dd></div>
+  <div><dt>某个出版社总是下载失败？</dt>
+  <dd>先确认学校订阅了这个出版社，并且设置里的学校名称和登录页上的一致。学校确实没买的出版社，可以在“设置 → 出版社”里勾选，以后自动跳过。</dd></div>
+  <div><dt>所有东西都放在哪里？</dt>
+  <dd>“设置 → 文件位置”里都列出来了，可以直接打开。默认都在 <span class="path">C:\Users\你的用户名\LitDownloader</span> 这一个文件夹里：<code>library</code> 是文献，<code>runs</code> 是每次任务的记录和日志，<code>data</code> 是浏览器组件和学校登录状态。<code>data</code> 文件夹不要发给别人。</dd></div>
+</dl>
+
+<h2>11. 反馈问题</h2>
+<p>遇到问题时，请把下面这些发给把这个工具给你的人：</p>
+<ol>
+  <li>当时在做什么、看到了什么（最好有截图），出问题的 DOI，大概几点钟；</li>
+  <li>“设置 → 关于”里点 <b class="btn">复制版本信息</b>，粘贴在消息里；</li>
+  <li>如果方便，再附上 <span class="path">LitDownloader\runs</span> 里最近一次任务的文件夹（里面是下载记录和日志，不含密码）。</li>
+</ol>
+<p class="small">请不要发送 <code>data</code> 文件夹，里面有你的学校登录状态。</p>
+
+</div>
+</body>
+</html>

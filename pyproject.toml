@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "litdownloader"
+version = "0.10.4"
+description = "Download papers through your institution's access into a folder and/or Zotero (Windows, GUI + CLI)."
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+license = "MIT"
+license-files = ["LICENSE", "NOTICE.md"]
+keywords = ["papers", "pdf", "zotero", "institutional access", "doi"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: Microsoft :: Windows",
+    "Intended Audience :: Science/Research",
+]
+# The download core is a fork of InstSci (https://github.com/Rimagination/instsci, MIT).
+# LitDownloader subclasses its internals, so it needs that fork, not the upstream release:
+# install the fork first (README "安装"; install.cmd does it), with constraints.txt for the tested versions.
+dependencies = [
+    "instsci",
+    "pymupdf>=1.23.0,<2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+litdl = "litdownloader.engine:main"
+p2z = "litdownloader.engine:main"
+
+[project.gui-scripts]
+litdl-gui = "litdownloader.gui:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+litdownloader = ["assets/*.ico", "assets/*.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -p no:cacheprovider"

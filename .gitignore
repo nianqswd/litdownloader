@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.idea/
+.vscode/
+*.log
+
+# never commit a data home: it holds login cookies and downloaded papers
+/home/
+/data/
+/library/
+/runs/
+settings.json
+
+# printed user guide (the copy for testers lives outside the repo)
+/docs/manual.pdf
