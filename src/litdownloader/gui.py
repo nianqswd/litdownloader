@@ -73,6 +73,7 @@ class App:
         self.own_run = False            # …and this window started it
         self.stop_at = 0.0
         self.run_records: list[dict] = []
+        self.dismissed: set[str] = set()  # DOIs the user removed: the running task must not add them back
         self.last_snapshot: dict = {}
         self.publishers: list[tuple[str, str]] = []
         self.modules: dict = {}
@@ -768,8 +769,10 @@ class App:
 
     def remove(self, iid: str) -> None:
         item = self.items.pop(iid)
-        if item["doi"] and self.by_doi.get(item["doi"].casefold()) == iid:
-            del self.by_doi[item["doi"].casefold()]
+        if item["doi"]:
+            self.dismissed.add(item["doi"].casefold())
+            if self.by_doi.get(item["doi"].casefold()) == iid:
+                del self.by_doi[item["doi"].casefold()]
         self.tree.delete(iid)
 
     def on_delete(self) -> None:
@@ -969,7 +972,7 @@ class App:
                             broker=(common.read_json(common.BROKER_STATE, {}) or {}) if alive else {})
                 if running:
                     follow_until = time.monotonic() + 8
-                pointer = common.read_json(common.CURRENT_RUN, {}) or {}
+                pointer = common.followed_run(running)
                 if time.monotonic() < follow_until and pointer.get("run_dir"):
                     state_dir = Path(pointer["run_dir"]) / "state"
                     if pointer.get("token") != token:
@@ -1033,6 +1036,7 @@ class App:
         self.last_snapshot = snap
         if snap.get("new_run"):
             self.own_run = str(snap.get("input", "")).startswith(str(common.LIST_DIR / "gui-"))
+            self.dismissed.clear()
             self.append_log([f"──────── {snap['new_run']} ────────"])
             if not self.own_run and self.running:
                 self.say("有一个不是从这个窗口启动的下载任务在运行（例如 AI 助手启动的），它的进度也显示在列表里。")
@@ -1066,7 +1070,9 @@ class App:
             key = str(rec.get("doi", "")).casefold()
             iid = self.by_doi.get(key)
             if iid is None or iid not in self.items:
-                if not snap.get("running"):
+                # Rows are added only for a task started elsewhere (an AI assistant). A paper of this window's own
+                # task that is not in the list was removed by the user, so it stays removed.
+                if not snap.get("running") or self.own_run or key in self.dismissed:
                     continue
                 iid = self.new_item(doi=rec.get("doi", ""), title=rec.get("title", ""), year=rec.get("year", ""),
                                     publisher=rec.get("publisher", ""), pub_key=rec.get("publisher_key", ""),

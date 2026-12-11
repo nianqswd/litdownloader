@@ -908,7 +908,7 @@ def cmd_run(args) -> int:
         run, resumed = open_run(parsed, args.new)
         run.state_dir.mkdir(parents=True, exist_ok=True)
         common.write_json(common.CURRENT_RUN, {
-            "token": uuid.uuid4().hex, "run_dir": str(run.root), "started_at": common.now_iso(),
+            "token": uuid.uuid4().hex, "pid": os.getpid(), "run_dir": str(run.root), "started_at": common.now_iso(),
             "log_offset": run.log_path.stat().st_size if run.log_path.exists() else 0})
         todo = [r for r in run.records if r["result"] not in DONE_RESULTS]
         run.log("")

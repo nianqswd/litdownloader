@@ -1,3 +1,4 @@
+import os
 import sys
 from pathlib import Path
 
@@ -53,3 +54,23 @@ def test_file_lock_excludes_second_holder(tmp_path):
     assert first.acquire() and not second.acquire() and second.held_by_other()
     first.release()
     assert not second.held_by_other()
+
+
+def test_followed_run_ignores_the_previous_runs_pointer():
+    # a new run holds the driver lock but the pointer still names the previous run (another process)
+    old = {"token": "old", "pid": 999999, "run_dir": "run-old"}
+    common.write_json(common.CURRENT_RUN, old)
+    lock = common.FileLock(common.DRIVER_LOCK)
+    assert lock.acquire()
+    try:
+        assert common.followed_run(True) == {}
+        new = {"token": "new", "pid": os.getpid(), "run_dir": "run-new"}
+        common.write_json(common.CURRENT_RUN, new)
+        assert common.followed_run(True) == new
+        common.write_json(common.CURRENT_RUN, {k: v for k, v in old.items() if k != "pid"})  # written by 0.10.4
+        assert common.followed_run(True) == {}
+    finally:
+        lock.release()
+    common.write_json(common.CURRENT_RUN, old)
+    assert common.followed_run(False) == old  # no run going: the last run stays readable
+    common.CURRENT_RUN.unlink()

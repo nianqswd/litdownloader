@@ -63,7 +63,7 @@ def follow() -> None:
     idle_since = time.monotonic()
     print(f"{_DIM}等待下载任务开始…（这个窗口只显示进度，关闭它不会影响下载）{_RESET}", flush=True)
     while True:
-        pointer = common.read_json(common.CURRENT_RUN, {}) or {}
+        pointer = common.followed_run(common.FileLock(common.DRIVER_LOCK).held_by_other())
         if pointer.get("token") and pointer.get("token") != current_token:
             current_token = pointer["token"]
             log_path = Path(pointer["run_dir"]) / "state" / "run.log"

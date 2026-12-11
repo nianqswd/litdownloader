@@ -29,7 +29,7 @@ APP_NAME = "LitDownloader"
 COMMAND = "litdl"
 # Bump with every release, together with pyproject.toml and a new entry at the top of
 # assets/CHANGELOG.md (tests/test_version.py checks that the three agree).
-VERSION = "0.10.4"
+VERSION = "0.10.5"
 HOME_ENV = "LITDL_HOME"
 
 
@@ -609,6 +609,17 @@ class FileLock:
 
 def broker_alive() -> bool:
     return FileLock(BROKER_LOCK).held_by_other()
+
+
+def followed_run(running: bool) -> dict:
+    """CURRENT_RUN: the run the progress displays follow. A new run takes the driver lock first and writes its own
+    pointer only after loading the settings and the list, so for a few seconds the file still names the previous
+    run; while a run is going, a pointer from another process is therefore ignored ({}). Otherwise the list window
+    would show the previous run's papers again, even ones the user had removed."""
+    pointer = read_json(CURRENT_RUN, {}) or {}
+    if running and pointer.get("pid") != FileLock(DRIVER_LOCK).owner_pid():
+        return {}
+    return pointer
 
 
 # --------------------------------------------------------------------------- win32
