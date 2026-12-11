@@ -29,7 +29,7 @@ APP_NAME = "LitDownloader"
 COMMAND = "litdl"
 # Bump with every release, together with pyproject.toml and a new entry at the top of
 # assets/CHANGELOG.md (tests/test_version.py checks that the three agree).
-VERSION = "0.10.5"
+VERSION = "0.10.6"
 HOME_ENV = "LITDL_HOME"
 
 
@@ -121,6 +121,7 @@ COMPONENT_STATE = CACHE / "component.json"  # progress of a browser-component do
 COMPONENT_LOCK = CACHE / "component.lock"   # held by the process that downloads or imports it
 COMPONENT_STOP = CACHE / "component.stop"   # the settings window's 停止: the download stops, kept for later
 COMPONENT_LOG = CACHE / "component.log"     # output of a download / import started from the window
+ZOTERO_WRITE = CACHE / "zotero_write.json"   # Zotero's permission to change the library: {"key"} or {"declined_at"}
 # A new installation starts with these, written when its first-run setup completes. Settings files
 # from before 0.10.2 have no "proxy" key and keep the old behaviour (follow the system proxy).
 NEW_INSTALL_DEFAULTS = {"proxy": {"mode": "direct"}}
@@ -364,6 +365,22 @@ def store_mode(settings: dict | None = None) -> str:
 def library_dir(settings: dict | None = None) -> Path:
     value = str((load_settings() if settings is None else settings).get("library_dir") or "").strip()
     return Path(value).expanduser() if value else DEFAULT_LIBRARY
+
+
+def zotero_options(settings: dict | None = None) -> dict:
+    """What to do with papers Zotero already has: fill in a missing PDF (on unless turned off), put them into
+    the chosen collection (off unless turned on). Both need Zotero 10+ and the user's permission (zotero.py)."""
+    settings = load_settings() if settings is None else settings
+    return {"fill_pdf": bool(settings.get("zotero_fill_pdf", True)),
+            "add_to_collection": bool(settings.get("zotero_add_to_collection", False))}
+
+
+def zotero_write_state() -> dict:
+    return read_json(ZOTERO_WRITE, {}) or {}
+
+
+def save_zotero_write_state(state: dict) -> None:
+    write_json(ZOTERO_WRITE, state)
 
 
 def target_collection(override: str = "") -> str:

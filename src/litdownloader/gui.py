@@ -104,6 +104,7 @@ class App:
         self.own_run = False            # …and this window started it
         self.stop_at = 0.0
         self.run_records: list[dict] = []
+        self.asking_permission = False  # Zotero is being asked for permission before a download starts
         self.dismissed: set[str] = set()  # DOIs the user removed: the running task must not add them back
         self.last_snapshot: dict = {}
         self.publishers: list[tuple[str, str]] = []
@@ -907,15 +908,52 @@ class App:
             self.say("没有“待下载”的条目。" + "；".join(hints) if hints else
                      "没有“待下载”的条目：先在上面粘贴 DOI 或题目并点“加入列表”。")
             return
+        notes = [f"{resolving} 条还在查找 DOI"] if resolving else []
+        notes += [f"{choosing} 条等你选择"] if choosing else []
+        note = "（另有 " + "，".join(notes) + "，之后再点一次开始）" if notes else ""
+        if self.busy():
+            self.begin(ready, note)
+            return
+        settings, state = common.load_settings(), common.zotero_write_state()
+        if (common.store_mode(settings) == "folder" or not any(common.zotero_options(settings).values())
+                or state.get("key") or state.get("declined_at")):
+            self.begin(ready, note)
+            return
+        if not self.asking_permission:  # a second click while Zotero is being asked starts nothing more
+            self.asking_permission = True
+            self.work(self.permission_first, ready, note)
+
+    def permission_first(self, ready: list[str], note: str) -> None:
+        """First download into Zotero with nobody having asked Zotero yet: ask now, while the user is here.
+
+        Zotero's own dialog decides; whatever the answer (or “以后再说”), the download starts afterwards.
+        """
+        zot = self.module("zotero")
+        current = zot.version()
+        if not current or current < zot.WRITE_MIN_VERSION:  # not running (the task opens it) or too old
+            self.call(self.begin, ready, note)
+            return
+
+        def ask() -> None:
+            from . import gui_settings
+
+            gui_settings.ZoteroAuthorize(self.root, self, on_done=lambda _granted: self.begin(ready, note),
+                                         first_time=True)
+
+        self.call(ask)
+
+    def begin(self, ready: list[str], note: str = "") -> None:
+        self.asking_permission = False
+        ready = [iid for iid in ready if iid in self.items and self.items[iid]["status"] == "ready"]
+        if not ready:
+            return
         if self.busy():
             for iid in ready:
                 self.set_status(iid, "waiting", "")
             self.say(f"已有任务在下载，这 {len(ready)} 条会在它结束后自动开始。")
             return
         self.start_run(ready)
-        notes = [f"{resolving} 条还在查找 DOI"] if resolving else []
-        notes += [f"{choosing} 条等你选择"] if choosing else []
-        self.say(f"开始下载 {len(ready)} 篇。" + ("（另有 " + "，".join(notes) + "，之后再点一次开始）" if notes else ""))
+        self.say(f"开始下载 {len(ready)} 篇。" + note)
 
     def start_run(self, iids: list[str]) -> None:
         resolve = self.module("resolve")

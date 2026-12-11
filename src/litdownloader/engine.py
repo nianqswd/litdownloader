@@ -504,6 +504,9 @@ def verify_pdf(pdf: Path, rec: dict, instsci_verified: bool = False) -> dict:
 
 
 def finish(run: Run, rec: dict, result: str, message: str) -> None:
+    found = rec.pop("found", "")  # what look_for_existing saw, e.g. a Zotero item without a PDF
+    if found and result not in ("existing", "completed"):
+        message += f"；{found}"
     rec["result"] = result
     rec["message"] = message
     rec["stage"] = "finished"
@@ -595,6 +598,9 @@ def deliver(run: Run, rec: dict, ctx: dict) -> None:
                             meta or {"title": rec.get("title", ""), "year": rec.get("year", "")}, rec["pdf"]["sha256"])
         rec["library"] = {"name": entry["file"], "file": str(library.root / entry["file"])}
         run.save()
+    if zotero is not None and rec.get("zotero_fill"):
+        attach_existing(run, rec, ctx)
+        return
     if zotero is not None and not rec.get("zotero_has"):
         import_and_verify(run, rec, ctx)
         return
@@ -728,7 +734,16 @@ def download(run: Run, rec: dict, ctx: dict) -> dict | None:
 
 
 def process_record(run: Run, rec: dict, ctx: dict) -> None:
-    if publisher_skipped(rec) and rec.get("stage") not in ("downloaded", "import_submitted", "stored"):
+    if rec.get("stage") in ("import_submitted", "stored"):
+        import_and_verify(run, rec, ctx)
+        return
+    if rec.get("stage") == "downloaded" and rec.get("pdf") and Path(rec["pdf"]["path"]).exists():
+        deliver(run, rec, ctx)
+        return
+    # Asked before the publisher checks: a paper the user already has needs no download, whoever published it.
+    if not rec.get("job_id") and look_for_existing(run, rec, ctx):
+        return
+    if publisher_skipped(rec):
         if rec.get("job_id"):
             common.cancel_path(rec["job_id"]).write_text("{}", encoding="utf-8")
         finish(run, rec, "not_subscribed",
@@ -737,41 +752,99 @@ def process_record(run: Run, rec: dict, ctx: dict) -> None:
     if not rec.get("publisher_key"):
         finish(run, rec, "unsupported", f"DOI 前缀 {rec['doi'].split('/')[0]} 暂无浏览器下载配置（{rec['publisher']}）")
         return
-    library, zotero = ctx.get("library"), ctx.get("zotero")
-    if rec.get("stage") in ("import_submitted", "stored"):
-        import_and_verify(run, rec, ctx)
-        return
-    if rec.get("stage") == "downloaded" and rec.get("pdf") and Path(rec["pdf"]["path"]).exists():
-        deliver(run, rec, ctx)
-        return
-    if not rec.get("job_id"):
-        filed = library.find(rec["doi"]) if library is not None else None
-        matches = zotero.find_doi(rec["doi"]) if zotero is not None else []
-        notes = []
-        if filed:
-            rec["library"] = {"name": filed["file"], "file": str(library.root / filed["file"])}
-            notes.append(f"文件夹里已有 {filed['file']}")
-        if matches:
-            info = zotero.describe_existing(matches[0])
-            rec["zotero"] = info
-            notes.append(f"Zotero 里已有《{info['title'][:60]}》（{'含 PDF' if info['has_stored_pdf'] else '无 PDF 附件'}"
-                         f"{'' if info['in_collection'] else f'，不在“{COLLECTION}”'}） {info['item_link']}")
-        if (library is None or filed) and (zotero is None or matches):
-            finish(run, rec, "existing", "；".join(notes))
-            return
-        rec["zotero_has"] = bool(matches)
-        if filed and zotero is not None and not matches:
-            # Only Zotero lacks it: import the copy we already have instead of downloading again.
-            path = library.root / filed["file"]
-            rec["pdf"] = {"path": str(path), "sha256": zot.sha256_file(path), "pages": page_count(path)}
-            rec["stage"] = "downloaded"
-            run.save()
-            run.log("        文件夹里已有这篇的 PDF，直接导入 Zotero（不重新下载）")
-            deliver(run, rec, ctx)
-            return
     if download(run, rec, ctx) is None:
         return
     deliver(run, rec, ctx)
+
+
+def look_for_existing(run: Run, rec: dict, ctx: dict) -> bool:
+    """Is the paper already where the user keeps papers? Then it is finished here (True), not downloaded again.
+
+    An item Zotero already has is also put into the chosen collection, and gets the PDF it lacks (downloaded
+    now, or the copy in the folder), when the user turned that on and allowed us to change Zotero.
+    """
+    library, zotero = ctx.get("library"), ctx.get("zotero")
+    for key in ("zotero_has", "zotero_fill", "found"):
+        rec.pop(key, None)
+    filed = library.find(rec["doi"]) if library is not None else None
+    matches = zotero.find_doi(rec["doi"]) if zotero is not None else []
+    notes = []
+    if filed:
+        rec["library"] = {"name": filed["file"], "file": str(library.root / filed["file"])}
+        notes.append(f"文件夹里已有 {filed['file']}")
+    if matches:
+        info = zotero.describe_existing(matches[0])
+        rec["zotero"], rec["zotero_has"] = info, True
+        notes.append(zotero_note(info, zotero, ctx))
+        if not info["has_pdf"] and (ctx.get("zotero_options") or {}).get("fill_pdf") and ctx.get("writer"):
+            rec["zotero_fill"] = info["key"]
+    found = "；".join(notes)
+    if (library is None or filed) and (zotero is None or (matches and not rec.get("zotero_fill"))):
+        finish(run, rec, "existing", found)
+        return True
+    rec["found"] = found  # told with whatever happens next (a failed download, an unsupported publisher…)
+    if filed and zotero is not None:
+        # Only Zotero lacks it (or its PDF): use the copy we already have instead of downloading again.
+        path = library.root / filed["file"]
+        rec["pdf"] = {"path": str(path), "sha256": zot.sha256_file(path), "pages": page_count(path)}
+        rec["stage"] = "downloaded"
+        run.save()
+        run.log("        文件夹里已有这篇的 PDF，直接" + ("补进 Zotero 里原有的条目" if matches else "导入 Zotero") + "（不重新下载）")
+        deliver(run, rec, ctx)
+        return True
+    return False
+
+
+def zotero_note(info: dict, zotero: zot.Zotero, ctx: dict) -> str:
+    """"Zotero 里已有《…》（含 PDF，已加进“X”） link". Puts the item into the collection when that is turned on."""
+    options, problem = ctx.get("zotero_options") or {}, ctx.get("write_problem") or ""
+    parts = ["含 PDF" if info["has_pdf"] else "没有 PDF"]
+    if not info["has_pdf"] and options.get("fill_pdf") and not ctx.get("writer") and problem:
+        parts.append(f"{problem}，没能补上")
+    if not info["in_collection"]:
+        if options.get("add_to_collection") and ctx.get("writer"):
+            try:
+                ctx["writer"].add_to_collection(info["key"], zotero.collection_key)
+                info["in_collection"] = info["added"] = True
+                parts.append(f"已加进“{COLLECTION}”")
+            except zot.WriteRefused as exc:
+                ctx["writer"], ctx["write_problem"] = None, "Zotero 里的授权已被清除"
+                parts.append(f"没能加进“{COLLECTION}”：{exc}")
+            except Exception as exc:
+                parts.append(f"没能加进“{COLLECTION}”：{exc}")
+        else:
+            parts.append(f"不在“{COLLECTION}”" + (f"（{problem}，没能加进去）" if options.get("add_to_collection") and problem
+                                                 else ""))
+    return f"Zotero 里已有《{info['title'][:60]}》（{'，'.join(parts)}） {info['item_link']}"
+
+
+def attach_existing(run: Run, rec: dict, ctx: dict) -> None:
+    """Put the verified PDF under the item Zotero already has (it had none): no second item for the paper."""
+    key, writer = rec["zotero_fill"], ctx.get("writer")
+    if writer is None:  # a resumed task, and the permission has gone meanwhile
+        finish(run, rec, "failed", f"PDF 已下载，但{ctx.get('write_problem') or '本工具未获 Zotero 授权'}，"
+                                   f"没能补进 Zotero 里原有的条目{folder_note(rec)}")
+        return
+    added = (rec.get("zotero") or {}).get("added")  # put into the collection by look_for_existing
+    _, parent, _ = zot.request(f"/api/users/0/items/{key}?format=json")
+    info = ctx["zotero"].describe_existing(parent)
+    if info["has_pdf"]:
+        finish(run, rec, "existing", f"Zotero 里的《{info['title'][:60]}》已经有 PDF 了，没有再补 {info['item_link']}"
+                                     f"{folder_note(rec)}")
+        return
+    try:
+        stored = writer.attach_pdf(key, Path(rec["pdf"]["path"]), zot.attachment_name(parent))
+    except zot.WriteRefused as exc:
+        ctx["writer"], ctx["write_problem"] = None, "Zotero 里的授权已被清除"
+        finish(run, rec, "failed", f"PDF 已下载并核对，但{exc}{folder_note(rec)}")
+        return
+    except Exception as exc:
+        finish(run, rec, "failed", f"PDF 已下载并核对，但补进 Zotero 时出错：{exc}{folder_note(rec)}")
+        return
+    rec["zotero"] = {**info, **stored}
+    where = f"，已加进“{COLLECTION}”" if added else "" if info["in_collection"] else f"，不在“{COLLECTION}”"
+    finish(run, rec, "completed", f"{rec['pdf'].get('pages', '?')} 页，已补进 Zotero 里原有的条目"
+                                  f"《{info['title'][:80]}》{where} {info['item_link']}{folder_note(rec)}")
 
 
 # =========================================================================== commands
@@ -791,6 +864,37 @@ def prepare_zotero(log) -> zot.Zotero:
     except zot.ZoteroError as exc:
         raise StopRun(str(exc)) from exc
     return zotero
+
+
+def zotero_write(log, zotero: zot.Zotero) -> dict:
+    """For papers Zotero already has: the options, and the means to change Zotero if the user allowed it.
+
+    {"zotero_options", "writer" (None without permission), "write_problem" (why not, shown with each paper)}.
+    """
+    options = common.zotero_options()
+    wanted = [text for on, text in ((options["fill_pdf"], "补上缺少的 PDF"),
+                                    (options["add_to_collection"], f"加进“{COLLECTION}”")) if on]
+    if not wanted:
+        return {"zotero_options": options, "writer": None, "write_problem": ""}
+    writer, problem, current = None, "", zot.version()
+    key = common.zotero_write_state().get("key")
+    if current and current < zot.WRITE_MIN_VERSION:
+        problem = f"Zotero {'.'.join(map(str, current))} 不能让其他程序修改文库（要 Zotero 10 或更新版本）"
+    elif not key:
+        problem = "本工具未获 Zotero 授权"
+    else:
+        candidate = zot.Writer(key, zotero.server_id)
+        if candidate.works():
+            writer = candidate
+        else:
+            problem = "Zotero 里的授权已被清除"
+            common.save_zotero_write_state({})  # so the window asks again next time
+    if writer is not None:
+        log("[Zotero] 已获授权：Zotero 里已有的文献会" + "、".join(wanted))
+    else:
+        log(f"[Zotero] {problem}：Zotero 里已有的文献不会{'、'.join(wanted)}。在“设置 → 保存位置”里点“授权…”"
+            f"（或运行 {common.COMMAND} zotero-auth），然后在 Zotero 弹出的窗口里点“始终允许”")
+    return {"zotero_options": options, "writer": writer, "write_problem": problem}
 
 
 def write_report(run: Run) -> Path:
@@ -943,6 +1047,8 @@ def cmd_run(args) -> int:
                 run.log(f"[Zotero] 已连接，文献会保存到“{COLLECTION}”")
             ctx = {"zotero": zotero, "library": library, "institution": institution,
                    "aliases": common.institution_aliases(config, institution)}
+            if zotero is not None:
+                ctx.update(zotero_write(run.log, zotero))
             pacing = None if getattr(args, "no_pace", False) else common.pace()
             hits = 0
             for index, rec in enumerate(todo, 1):
@@ -1473,6 +1579,10 @@ def cmd_setup(args) -> int:
         settings["component_proxy"] = choice
     if args.skip_after is not None:
         settings["skip_after"] = max(0, int(args.skip_after * 60))
+    if getattr(args, "fill_pdf", ""):  # getattr: callers may pass their own Namespace
+        settings["zotero_fill_pdf"] = args.fill_pdf == "on"
+    if getattr(args, "add_to_collection", ""):
+        settings["zotero_add_to_collection"] = args.add_to_collection == "on"
     settings["setup_done"] = bool(settings.get("institution")) and bool(settings.get("accepted_terms"))
     if settings["setup_done"] and not was_done:
         common.apply_new_install_defaults(settings)  # e.g. the browser does not use the system proxy
@@ -1491,6 +1601,8 @@ def cmd_setup(args) -> int:
     print(f"学校/机构：{settings.get('institution') or '（未设置）'}")
     print(f"保存方式：{STORE_LABELS[mode]}" + (f"，文件夹 {common.library_dir(settings)}" if mode != "zotero" else "")
           + (f"，Zotero 分类 {settings.get('collection') or '（Zotero 里当前选中的位置）'}" if mode != "folder" else ""))
+    if mode != "folder":
+        print(f"Zotero 里已有的文献：{existing_label(settings)}")
     print(f"网络：下载浏览器 {common.proxy_label(settings)}；下载浏览器组件和查 DOI {common.data_proxy_label(settings)}；"
           f"{skip_after_label(settings)}")
     print(f"浏览器组件：{common.browser_dir(settings)}")
@@ -1512,7 +1624,68 @@ def cmd_zotero(_args) -> int:
         print(("[通过] " if step["ok"] else "[未通过] ") + step["name"] + (f"：{step['detail']}" if step["detail"] else ""))
     ok = all(step["ok"] for step in steps)
     print("Zotero 已连接好。" if ok else "按上面“未通过”的说明处理后，再运行一次本命令。")
+    if ok:
+        print(f"Zotero 里已有的文献：{existing_label()}；修改授权：{zotero_permission()[1]}")
     return 0 if ok else 1
+
+
+def existing_label(settings: dict | None = None) -> str:
+    options = common.zotero_options(settings)
+    return (f"缺 PDF 的补上（{'开' if options['fill_pdf'] else '关'}），"
+            f"加进所选分类（{'开' if options['add_to_collection'] else '关'}）")
+
+
+def zotero_permission() -> tuple[str, str]:
+    """May we change Zotero? ("ok" | "none" | "old" | "unknown", what to tell the user). Asks Zotero when it runs."""
+    current = zot.version()
+    if not current:
+        return "unknown", "Zotero 没有运行，暂时查不到"
+    if current < zot.WRITE_MIN_VERSION:
+        return "old", f"Zotero {'.'.join(map(str, current))} 不支持，要 Zotero 10 或更新版本"
+    key = common.zotero_write_state().get("key")
+    if not key:
+        return "none", "未授权"
+    try:
+        works = zot.Writer(key, zot.server_id()).works()
+    except Exception:
+        return "unknown", "Zotero 没有回应，暂时查不到"
+    if works:
+        return "ok", "已授权"
+    common.save_zotero_write_state({})
+    return "none", "授权已在 Zotero 里被清除，需要重新授权"
+
+
+def request_zotero_permission(timeout: float = 600) -> tuple[bool, str]:
+    """Ask Zotero to let us change the library: Zotero shows its dialog and the user answers there.
+
+    Only 始终允许 gives a key that lasts; it is kept in common.ZOTERO_WRITE. Returns (granted, message).
+    """
+    try:
+        answer = zot.authorize(timeout)
+    except zot.ZoteroError as exc:
+        return False, str(exc)
+    except Exception as exc:  # no answer in time, Zotero closed meanwhile
+        return False, f"没有等到 Zotero 的回答（{type(exc).__name__}），可以再试一次。"
+    if answer.get("remember"):
+        common.save_zotero_write_state({"key": answer["key"], "server_id": answer["server_id"],
+                                        "granted_at": common.now_iso()})
+        return True, "已授权。Zotero 里已有的文献，现在可以补上缺少的 PDF、加进所选分类。"
+    if answer.get("key"):
+        return False, "你点的是“允许”，那只能用一次。请再授权一次，在 Zotero 的窗口里点“始终允许”。"
+    if answer.get("denied"):
+        common.save_zotero_write_state({"declined_at": common.now_iso()})
+        return False, "你在 Zotero 里点了“拒绝”，Zotero 里已有的文献不会补 PDF、也不会加进分类。"
+    return False, f"Zotero 一分钟内最多弹 5 次授权窗口，请 {answer.get('busy', 60)} 秒后再试。"
+
+
+def cmd_zotero_auth(_args) -> int:
+    if not zot.ping():
+        print("[停止] Zotero 没有运行，请先打开 Zotero（要 10 或更新版本）。")
+        return 1
+    print("Zotero 会弹出“本地 API 授权”窗口（可能在 Zotero 窗口后面），请在那里点“始终允许”。最多等 10 分钟…")
+    granted, message = request_zotero_permission()
+    print(message)
+    return 0 if granted else 1
 
 
 def main() -> int:
@@ -1533,6 +1706,10 @@ def main() -> int:
                    help="下载浏览器组件、查 DOI 时的网络：auto 自动（默认）/ system / direct / 代理地址")
     p.add_argument("--skip-after", type=float, default=None, help="单篇超过这么多分钟未下载成功就先跳过；0＝不限时")
     p.add_argument("--browser-dir", default="", help="浏览器组件（约 540 MB）放在哪个文件夹；default＝数据文件夹里")
+    p.add_argument("--fill-pdf", choices=("on", "off"), default="",
+                   help="Zotero 里已有但没有 PDF 的文献：下载后补上 PDF（默认 on；要先 zotero-auth 授权）")
+    p.add_argument("--add-to-collection", choices=("on", "off"), default="",
+                   help="Zotero 里已有的文献也加进所选分类（默认 off；要先 zotero-auth 授权）")
     for name in ("run", "plan"):
         p = sub.add_parser(name)
         p.add_argument("--input", required=True, help="清单文件，或只含一个清单的文件夹")
@@ -1559,6 +1736,7 @@ def main() -> int:
     p.add_argument("--json", action="store_true")
     for name in ("status", "stop-browser", "clean", "doctor", "skip", "stop", "show-browser", "zotero"):
         sub.add_parser(name)
+    sub.add_parser("zotero-auth", help="请 Zotero 允许本工具修改文库（补 PDF、加分类用）；要在 Zotero 弹出的窗口里点“始终允许”")
     p = sub.add_parser("gui", help="打开图形界面；可同时把 DOI/题目放进它的列表")
     p.add_argument("items", nargs="*")
     p.add_argument("--start", action="store_true", help="放进列表后直接开始下载")
@@ -1579,6 +1757,7 @@ def main() -> int:
                 "skip-publisher": cmd_skip_publisher, "unskip-publisher": cmd_skip_publisher,
                 "get": cmd_get, "resolve": cmd_resolve, "stop": cmd_stop_task, "show-browser": cmd_show_browser,
                 "gui": cmd_gui, "shortcuts": cmd_shortcuts, "setup": cmd_setup, "zotero": cmd_zotero,
+                "zotero-auth": cmd_zotero_auth,
                 "skill": cmd_skill, "browser": cmd_browser}
     return handlers[args.command](args)
 

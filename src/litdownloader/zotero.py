@@ -2,12 +2,16 @@
 
 Import path (verified 2026-10-11/12): connector saveStandaloneAttachment -> updateSession to the
 target collection -> getRecognizedItem -> locate the new stored attachment by SHA-256.
+
+Papers Zotero already has (Zotero 10+, only with the user's permission): Writer puts the item into the
+chosen collection, or attaches the PDF to it when it has none, through the local API's write methods.
 """
 from __future__ import annotations
 
 import sys
 import hashlib
 import json
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -57,6 +61,181 @@ def ping() -> bool:
         return status == 200
     except Exception:
         return False
+
+
+def _body(response) -> object:
+    raw = response.read()
+    if "application/json" in (response.headers.get("Content-Type", "") or "") and raw:
+        try:
+            return json.loads(raw)
+        except ValueError:
+            pass
+    return raw.decode("utf-8", errors="replace") if raw else None
+
+
+def send(method: str, path: str, body=None, headers=None, timeout: float = 60):
+    """Like request() for writes: any method, and an HTTP error comes back as its status instead of an exception."""
+    request_headers = dict(headers or {})
+    if isinstance(body, (dict, list)):
+        body = json.dumps(body).encode("utf-8")
+        request_headers.setdefault("Content-Type", "application/json")
+    req = urllib.request.Request(API + path, data=body, headers=request_headers, method=method)
+    try:
+        with _OPENER.open(req, timeout=timeout) as response:
+            return response.status, _body(response), response.headers
+    except urllib.error.HTTPError as exc:
+        return exc.code, _body(exc), exc.headers
+
+
+WRITE_MIN_VERSION = (10,)  # the local API accepts changes from Zotero 10 on
+APP_LABEL = "文献下载工具"    # how Zotero's permission dialog names us
+
+
+def version() -> tuple[int, ...]:
+    """Zotero's version, e.g. (10, 0, 10); () when it is not running."""
+    try:
+        _, _, headers = request("/connector/ping", timeout=5)
+    except Exception:
+        return ()
+    return tuple(int(n) for n in re.findall(r"\d+", headers.get("X-Zotero-Version", "") or "")[:3])
+
+
+def server_id() -> str:
+    _, _, headers = request("/api/", timeout=10)
+    return headers.get("Zotero-Server-ID", "")
+
+
+class WriteRefused(RuntimeError):
+    """Zotero no longer accepts our key (the user cleared the permission in Zotero)."""
+
+
+def authorize(timeout: float = 600) -> dict:
+    """Ask for permission to change the library: Zotero shows its own dialog, and the user answers there.
+
+    The buttons are 允许 (one change only), 始终允许 and 拒绝; only 始终允许 gives a key that lasts.
+    Returns {"key", "remember", "server_id"}, {"denied": True} or {"busy": seconds} (Zotero allows five
+    dialogs a minute). Raises ZoteroError when Zotero cannot be asked (not running, older than 10).
+    """
+    current = version()
+    if not current:
+        raise ZoteroError("Zotero 没有运行，请先打开 Zotero。")
+    if current < WRITE_MIN_VERSION:
+        raise ZoteroError(f"Zotero {'.'.join(map(str, current))} 还不能让其他程序修改文库，需要 Zotero 10 或更新的版本。")
+    instance = server_id()
+    status, data, headers = send("POST", "/api/local/authorize", {"appName": APP_LABEL},
+                                 {"Zotero-Server-ID": instance}, timeout=timeout)
+    if status == 200 and isinstance(data, dict) and data.get("key"):
+        return {"key": str(data["key"]), "remember": bool(data.get("remember")), "server_id": instance}
+    if status == 403 and isinstance(data, dict) and data.get("denied"):
+        return {"denied": True}
+    if status == 429:
+        return {"busy": int(headers.get("Retry-After", "60") or 60)}
+    raise ZoteroError(f"Zotero 没有给出授权（HTTP {status}：{str(data)[:120]}）")
+
+
+def stored_path(key: str) -> Path:
+    _, value, _ = request(f"/api/users/0/items/{key}/file/view/url")
+    parsed = urllib.parse.urlsplit(str(value).strip())
+    if parsed.scheme != "file" or parsed.netloc not in ("", "localhost"):
+        raise ZoteroError("附件不指向本机文件")
+    return Path(urllib.request.url2pathname(parsed.path)).resolve()
+
+
+def attachment_name(parent: dict) -> str:
+    """File name in Zotero's own style, "Author et al. - 2020 - Title.pdf" (safe on Windows, not too long)."""
+    data, meta = parent.get("data", {}), parent.get("meta", {})
+    year = re.search(r"\b(1[5-9]|20)\d\d\b", str(meta.get("parsedDate") or data.get("date") or ""))
+    parts = [str(meta.get("creatorSummary") or "").strip(), year.group(0) if year else "",
+             str(data.get("title") or "").strip()[:100]]
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", " - ".join(p for p in parts if p))
+    name = re.sub(r"\s+", " ", name).strip(" .")
+    return (name[:150].rstrip(" .") or "PDF") + ".pdf"
+
+
+class Writer:
+    """Changes to "我的文库" through the local API (Zotero 10+), with the key the user granted (始终允许)."""
+
+    def __init__(self, key: str, instance: str) -> None:
+        self.key, self.instance = key, instance
+
+    def send(self, method: str, path: str, body=None, headers=None, timeout: float = 60):
+        merged = {"Zotero-API-Key": self.key, "Zotero-Server-ID": self.instance}
+        merged.update(headers or {})
+        status, data, response_headers = send(method, path, body, merged, timeout)
+        if status == 401:
+            raise WriteRefused("Zotero 不再接受本工具的修改（可能在 Zotero 设置里清除了写入授权），需要重新授权")
+        return status, data, response_headers
+
+    def works(self) -> bool:
+        """Is the key still accepted? An empty list passes the key check and then changes nothing (400)."""
+        try:
+            status, _, _ = self.send("POST", "/api/users/0/items", [])
+        except WriteRefused:
+            return False
+        return status == 400
+
+    def add_to_collection(self, item_key: str, collection_key: str) -> bool:
+        """Put the item into the collection as well; the collections it is in stay. False: it already was there."""
+        for _ in range(3):
+            _, item, _ = request(f"/api/users/0/items/{item_key}?format=json")
+            collections = list(item["data"].get("collections") or [])
+            if collection_key in collections:
+                return False
+            version = item.get("version", item["data"].get("version", 0))
+            status, data, _ = self.send("PATCH", f"/api/users/0/items/{item_key}",
+                                        {"collections": collections + [collection_key]},
+                                        {"If-Unmodified-Since-Version": str(version)})
+            if status in (200, 204):
+                return True
+            if status != 412:  # 412: changed meanwhile, read it again
+                raise ZoteroError(f"Zotero 没有接受修改（HTTP {status}：{str(data)[:120]}）")
+        raise ZoteroError("这个条目一直在被修改，没能加进分类")
+
+    def attach_pdf(self, parent_key: str, pdf: Path, filename: str) -> dict:
+        """Store the PDF as a new attachment of an existing item, as Zotero's "添加附件 → 文件" would."""
+        content = pdf.read_bytes()
+        status, data, _ = self.send("POST", "/api/users/0/items", [{
+            "itemType": "attachment", "parentItem": parent_key, "linkMode": "imported_file", "title": "PDF",
+            "contentType": "application/pdf", "filename": filename, "tags": [], "relations": {}}])
+        created = ((data.get("successful") or {}).get("0") or {}) if isinstance(data, dict) else {}
+        if status != 200 or not created.get("key"):
+            failed = ((data.get("failed") or {}).get("0") or {}) if isinstance(data, dict) else {}
+            raise ZoteroError(f"Zotero 没有建立附件（HTTP {status}：{failed.get('message') or str(data)[:120]}）")
+        key = created["key"]
+        try:
+            form = {"Content-Type": "application/x-www-form-urlencoded", "If-None-Match": "*"}
+            fields = {"md5": hashlib.md5(content).hexdigest(), "filename": filename, "filesize": str(len(content)),
+                      "mtime": str(int(pdf.stat().st_mtime * 1000))}
+            status, upload, _ = self.send("POST", f"/api/users/0/items/{key}/file",
+                                          urllib.parse.urlencode(fields).encode("ascii"), form)
+            if status != 200 or not isinstance(upload, dict):
+                raise ZoteroError(f"Zotero 没有接收文件（HTTP {status}：{str(upload)[:120]}）")
+            if not upload.get("exists"):
+                target = urllib.parse.urlsplit(str(upload["url"]))
+                body = str(upload.get("prefix") or "").encode("utf-8") + content + str(upload.get("suffix") or "").encode("utf-8")
+                status, data, _ = send("POST", target.path + (f"?{target.query}" if target.query else ""), body,
+                                       {"Content-Type": str(upload.get("contentType") or "application/pdf")}, timeout=300)
+                if status != 201:
+                    raise ZoteroError(f"上传文件到 Zotero 失败（HTTP {status}：{str(data)[:120]}）")
+                status, data, _ = self.send("POST", f"/api/users/0/items/{key}/file",
+                                            urllib.parse.urlencode({"upload": upload["uploadKey"]}).encode("ascii"), form)
+                if status != 204:
+                    raise ZoteroError(f"Zotero 没有登记上传的文件（HTTP {status}：{str(data)[:120]}）")
+            path = stored_path(key)
+            if not path.is_file() or sha256_file(path) != hashlib.sha256(content).hexdigest():
+                raise ZoteroError("Zotero 里保存的文件和下载的文件不一致")
+        except Exception:
+            self.delete(key)  # leave no empty attachment behind
+            raise
+        return {"attachment_key": key, "stored_path": str(path)}
+
+    def delete(self, key: str) -> None:
+        try:
+            _, item, _ = request(f"/api/users/0/items/{key}?format=json")
+            self.send("DELETE", f"/api/users/0/items/{key}",
+                      headers={"If-Unmodified-Since-Version": str(item.get("version", item["data"].get("version", 0)))})
+        except Exception:
+            pass
 
 
 def find_zotero_exe() -> Path | None:
@@ -181,10 +360,11 @@ class Zotero:
     def describe_existing(self, item: dict) -> dict:
         key = item["key"]
         _, children, _ = request(f"/api/users/0/items/{key}/children?format=json")
-        pdfs = [c for c in children or [] if c["data"].get("contentType") == "application/pdf"
-                and c["data"].get("linkMode") in ("imported_file", "imported_url")]
+        pdfs = [c for c in children or [] if c["data"].get("contentType") == "application/pdf"]
+        stored = [c for c in pdfs if c["data"].get("linkMode") in ("imported_file", "imported_url")]
         return {"key": key, "title": item["data"].get("title", ""),
-                "has_stored_pdf": bool(pdfs),
+                "has_stored_pdf": bool(stored),
+                "has_pdf": any(c["data"].get("linkMode") in ("imported_file", "imported_url", "linked_file") for c in pdfs),
                 "in_collection": not self.collection_key or self.collection_key in item["data"].get("collections", []),
                 "item_link": f"zotero://select/library/items/{key}"}
 
@@ -218,11 +398,7 @@ class Zotero:
                 "recognition": recognition}
 
     def stored_path(self, key: str) -> Path:
-        _, value, _ = request(f"/api/users/0/items/{key}/file/view/url")
-        parsed = urllib.parse.urlsplit(str(value).strip())
-        if parsed.scheme != "file" or parsed.netloc not in ("", "localhost"):
-            raise ZoteroError("附件不指向本机文件")
-        return Path(urllib.request.url2pathname(parsed.path)).resolve()
+        return stored_path(key)
 
     def reconcile(self, keys_before: list[str], sha256: str, doi: str, temp_root: Path,
                   wait_seconds: int = 30) -> dict:

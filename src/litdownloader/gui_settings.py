@@ -78,8 +78,9 @@ class StorageFields:
              ("zotero", "存入 Zotero", "由 Zotero 识别生成条目，不需要账号或密钥；Zotero 要开着"),
              ("both", "两者都要", "文件夹里一份，Zotero 里一份"))
 
-    def __init__(self, parent: tk.Misc, app, settings: dict, px: ui.Scale, owner: tk.Misc, first: bool = False) -> None:
-        self.app, self.px, self.owner = app, px, owner
+    def __init__(self, parent: tk.Misc, app, settings: dict, px: ui.Scale, owner: tk.Misc, first: bool = False,
+                 existing: bool = True) -> None:
+        self.app, self.px, self.owner, self.existing = app, px, owner, existing
         section(parent, "下载的文献保存到哪里", px, first=first)
         self.mode = tk.StringVar(value=common.store_mode(settings))
         for value, text, detail in self.MODES:
@@ -109,8 +110,49 @@ class StorageFields:
         self.zotero_box.columnconfigure(0, weight=1)
         hint(self.zotero_box, "默认存到 Zotero 里当前选中的分类；也可以从下拉列表选一个固定的分类，或输入新分类的名字。",
              px).grid(row=2, column=0, columnspan=2, sticky="w", pady=(px(4), 0))
+        if existing:  # the first-run wizard leaves these at their defaults
+            self.build_existing(settings)
         app.work(self.load_collections)
         self.refresh()
+
+    def build_existing(self, settings: dict) -> None:
+        """Papers Zotero already has: fill in a missing PDF, put them into the collection; and the permission."""
+        px, box = self.px, self.zotero_box
+        options = common.zotero_options(settings)
+        ttk.Label(box, text="Zotero 里已经有的文献", style="Strong.TLabel").grid(
+            row=3, column=0, columnspan=2, sticky="w", pady=(px(14), 0))
+        self.fill_pdf = tk.BooleanVar(value=options["fill_pdf"])
+        self.add_existing = tk.BooleanVar(value=options["add_to_collection"])
+        self.fill_check = ttk.Checkbutton(box, text="条目下没有 PDF 的：下载后把 PDF 补到原有条目下（不新建条目）",
+                                          variable=self.fill_pdf)
+        self.fill_check.grid(row=4, column=0, columnspan=2, sticky="w", pady=(px(4), 0))
+        self.add_check = ttk.Checkbutton(box, text="也加进上面的分类（原来所在的分类不变）", variable=self.add_existing)
+        self.add_check.grid(row=5, column=0, columnspan=2, sticky="w", pady=(px(2), 0))
+        row = ttk.Frame(box)
+        row.grid(row=6, column=0, columnspan=2, sticky="w", pady=(px(6), 0))
+        self.permission = ttk.Label(row, text="Zotero 修改授权：正在检查…")
+        self.permission.pack(side="left")
+        self.authorize = ttk.Button(row, text="授权…", command=self.ask_permission)
+        self.authorize.pack(side="left", padx=(px(8), 0))
+        hint(box, "这两项要 Zotero 10 或更新的版本，并且要 Zotero 允许本工具修改文库：点“授权…”，再在 Zotero 弹出的"
+                  "“本地 API 授权”窗口里点“始终允许”（只需一次）。收回授权：Zotero 的“设置 → 高级 → 清除写入授权”。",
+             px).grid(row=7, column=0, columnspan=2, sticky="w", pady=(px(4), 0))
+        self.app.work(self.check_permission)
+
+    def check_permission(self) -> None:
+        status, text = self.app.module("engine").zotero_permission()
+        self.app.call(self.show_permission, status, text)
+
+    def show_permission(self, status: str, text: str) -> None:
+        if not self.permission.winfo_exists():
+            return
+        colour = {"ok": ui.P["ok"], "none": ui.P["warn"], "old": ui.P["err"]}.get(status, ui.P["muted"])
+        self.permission.configure(text=f"Zotero 修改授权：{'✓ ' if status == 'ok' else ''}{text}", foreground=colour)
+        self.authorize.configure(text="重新授权…" if status == "ok" else "授权…",
+                                 state="disabled" if status == "old" else "normal")
+
+    def ask_permission(self) -> None:
+        ZoteroAuthorize(self.owner, self.app, on_done=lambda _granted: self.app.work(self.check_permission))
 
     def refresh(self) -> None:
         use_folder, use_zotero = self.mode.get() != "zotero", self.mode.get() != "folder"
@@ -118,6 +160,9 @@ class StorageFields:
             widget.configure(state="normal" if use_folder else "disabled")
         self.collection_box.configure(state="normal" if use_zotero else "disabled")
         self.check.configure(state="normal" if use_zotero else "disabled")
+        if self.existing:
+            for widget in (self.fill_check, self.add_check):
+                widget.configure(state="normal" if use_zotero else "disabled")
 
     def pick_folder(self) -> None:
         chosen = filedialog.askdirectory(parent=self.owner, title="选择保存 PDF 的文件夹",
@@ -153,6 +198,9 @@ class StorageFields:
     def apply(self, settings: dict) -> None:
         settings["store"] = self.mode.get()
         settings["collection"] = self.collection_value()
+        if self.existing:
+            settings["zotero_fill_pdf"] = bool(self.fill_pdf.get())
+            settings["zotero_add_to_collection"] = bool(self.add_existing.get())
         if self.mode.get() != "zotero":
             settings["library_dir"] = str(Path(self.folder.get().strip() or common.DEFAULT_LIBRARY).expanduser())
 
@@ -207,6 +255,63 @@ class ZoteroCheck(ui.Dialog):
             return
         common.launch_on_user_desktop([str(exe)], exe.parent)
         self.after(6000, self.check)
+
+
+class ZoteroAuthorize(ui.Dialog):
+    """Ask Zotero to let us change the library. Zotero shows its own dialog and the user answers there;
+    this program never answers it. on_done(granted) runs when this window closes."""
+
+    def __init__(self, parent: tk.Misc, app, on_done=None, first_time: bool = False) -> None:
+        super().__init__(parent, "允许本工具修改 Zotero 文库")
+        self.app, self.on_done, self.first_time, self.granted = app, on_done, first_time, False
+        px = self.px
+        lead = ("要下载的文献 Zotero 里已经有了、但没有 PDF 时，本工具会把 PDF 补到原有条目下"
+                + ("。" if first_time else "；也可以把已有的文献加进你选的分类。")
+                + "这需要 Zotero 允许本工具修改文库（Zotero 10 起才有这个功能）。")
+        ttk.Label(self.body, text=ui.wrap_text(lead), wraplength=px(470), justify="left").pack(anchor="w")
+        ttk.Label(self.body, text=ui.wrap_text("点“授权”后，Zotero 会弹出“本地 API 授权”窗口，请在那里点“始终允许”，"
+                                               "只需要一次。这个窗口可能被挡在 Zotero 主窗口后面。"),
+                  style="Strong.TLabel", wraplength=px(470), justify="left").pack(anchor="w", pady=(px(8), 0))
+        hint(self.body, "以后想收回：Zotero 的“设置 → 高级 → 清除写入授权”。不想用这个功能：本工具的“设置 → 保存位置”里"
+                        "取消勾选。", px, wrap=470).pack(anchor="w", pady=(px(8), 0))
+        self.status = ttk.Label(self.body, text="", wraplength=px(470), justify="left")
+        self.status.pack(anchor="w", pady=(px(10), 0))
+        self.later = self.button("以后再说" if first_time else "关闭", command=self.finish)
+        self.go = self.button("授权", command=self.ask, default=True)
+        self.show(wait=False)
+
+    def ask(self) -> None:
+        self.go.configure(state="disabled")
+        self.status.configure(text="请切换到 Zotero，在“本地 API 授权”窗口里点“始终允许”…", foreground=ui.P["accent"])
+        self.app.work(self.wait_for_answer)
+
+    def wait_for_answer(self) -> None:
+        granted, message = self.app.module("engine").request_zotero_permission()  # keeps the key itself
+        self.app.call(self.answered, granted, message)
+
+    def answered(self, granted: bool, message: str) -> None:
+        if not self.winfo_exists():
+            return
+        self.granted = granted
+        self.status.configure(text=("✓ " if granted else "") + message, foreground=ui.P["ok" if granted else "err"])
+        if granted:
+            self.later.configure(text="完成")
+            self.after(1500, self.finish)
+        else:
+            self.go.configure(state="normal", text="再试一次")
+
+    def cancel(self) -> None:
+        self.finish()
+
+    def finish(self) -> None:
+        if not self.winfo_exists():
+            return
+        if self.first_time and not self.granted and not common.zotero_write_state():
+            common.save_zotero_write_state({"declined_at": common.now_iso()})  # “以后再说”: not at every start
+        callback = self.on_done
+        self.close(self.granted)
+        if callback is not None:
+            callback(self.granted)
 
 
 # =========================================================================== settings window
@@ -809,7 +914,7 @@ class FirstRun(ui.Dialog):
         hint(page, "先做下面几项设置（以后都可以在“设置”里改），然后就可以粘贴 DOI 或题目开始下载了。", px).pack(
             anchor="w", pady=(px(4), px(14)))
         self.institution = InstitutionField(page, app, settings, px)
-        self.storage = StorageFields(page, app, settings, px, owner=self)
+        self.storage = StorageFields(page, app, settings, px, owner=self, existing=False)
         section(page, "浏览器组件", px)
         hint(page, "下载文献要用一个专门的浏览器组件（约 540 MB，只下载一次）。现在就在后台下载，第一次下载文献时就不用等了；"
                    "Windows 设置了代理时它会走代理，通常更快。", px).pack(anchor="w")

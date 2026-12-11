@@ -62,7 +62,7 @@
 
 <header>
   <h1>文献下载工具 <span>LitDownloader</span></h1>
-  <div class="ver">使用说明 · 测试版 0.10.5<br>Windows 10 / 11（64 位）</div>
+  <div class="ver">使用说明 · 测试版 0.10.6<br>Windows 10 / 11（64 位）</div>
 </header>
 
 <p class="lead">把 DOI 或文献题目粘贴进去，它会用<strong>你所在学校的订阅权限</strong>打开出版社网页，把 PDF 下载下来，保存到文件夹或 Zotero。</p>
@@ -86,7 +86,7 @@
 <h2>1. 安装 <small>约 1 分钟</small></h2>
 <div class="side r">
 <ol>
-  <li>双击 <code>文献下载工具-0.10.5-安装包.exe</code>（从 <span class="path">github.com/nianqswd/litdownloader</span> 的 Releases 页面下载的，文件名是 <code>LitDownloader-0.10.5-setup.exe</code>）。</li>
+  <li>双击 <code>文献下载工具-0.10.6-安装包.exe</code>（从 <span class="path">github.com/nianqswd/litdownloader</span> 的 Releases 页面下载的，文件名是 <code>LitDownloader-0.10.6-setup.exe</code>）。</li>
   <li>如果弹出蓝色的“Windows 已保护你的电脑”，点“更多信息”，再点“仍要运行”。这是因为安装包没有购买数字签名。</li>
   <li>选择安装位置（默认 <span class="path">C:\Users\你的用户名\LitDownloader</span>，可以点 <b class="btn">浏览…</b> 换），点 <b class="btn">安装</b>。不需要管理员权限，也不需要事先安装 Python。</li>
   <li>程序还要下载一个约 540 MB 的浏览器组件（只下载一次，完成首次设置后在后台自动下载）。C 盘空间紧张的话，可以勾选“把浏览器组件放到别的位置”，选一个其他磁盘上的文件夹。</li>
@@ -153,7 +153,7 @@
 <table>
   <tr><th>状态</th><th>意思 / 怎么办</th></tr>
   <tr><td class="ok">完成</td><td>已下载并保存。</td></tr>
-  <tr><td class="ok">已有，未重复下载</td><td>文件夹或 Zotero 里已经有这篇，跳过了。</td></tr>
+  <tr><td class="ok">已有，未重复下载</td><td>文件夹或 Zotero 里已经有这篇，没有再下载。Zotero 里的条目没有 PDF 的，会下载后补上（见第 7 节）。</td></tr>
   <tr><td class="wa">需要你操作</td><td>到浏览器里完成登录或人机验证（见第 4 节）。</td></tr>
   <tr><td class="wa">待选择 ←双击</td><td>题目对应多篇文献，双击这一行选出正确的。</td></tr>
   <tr><td class="er">未找到 DOI</td><td>按题目没查到。中文文献、网页、专利一般查不到；有 DOI 的话直接粘贴 DOI。</td></tr>
@@ -167,7 +167,7 @@
 <table>
   <tr><th>页</th><th>可以改什么</th></tr>
   <tr><td>基本</td><td>学校 / 机构；下载节奏；一篇超过多久先跳过（默认 5 分钟）；下载完是否关闭浏览器。</td></tr>
-  <tr><td>保存位置</td><td>只存到文件夹 / 存入 Zotero / 两者都要；存到哪个文件夹；存到 Zotero 的哪个分类。</td></tr>
+  <tr><td>保存位置</td><td>只存到文件夹 / 存入 Zotero / 两者都要；存到哪个文件夹；存到 Zotero 的哪个分类；Zotero 里已有的文献要不要补 PDF、加进分类（见第 7 节）。</td></tr>
   <tr><td>网络</td><td>分两项。<strong>下载浏览器</strong>（打开出版社和学校网页）默认<strong>不使用代理</strong>，直接连接；你的网络必须经代理（VPN、加速器）才能访问外网时，改成“跟随系统代理”或“使用指定的代理”。<strong>下载浏览器组件、按题目查 DOI</strong> 默认“自动”：Windows 设置了代理就走代理，连不上再直连。点“测试”会检查两项连接，并测出组件下载速度。</td></tr>
   <tr><td>出版社</td><td>勾选学校没有订阅的出版社，以后自动跳过。</td></tr>
   <tr><td>浏览器组件</td><td>是否已就绪、下载进度和速度；<b class="btn">现在下载</b> / <b class="btn">停止</b>（再下载时从中断处继续）；更改存放位置；网络不好时 <b class="btn">导入…</b> 在别处下载好的组件（见第 10 节）。</td></tr>
@@ -184,6 +184,12 @@
   <li>Zotero 左侧选中的是“我的文库”或其中的某个分类（不能是群组文库）。</li>
 </ol>
 <p>然后在“设置 → 保存位置”里把保存方式改成“存入 Zotero”或“两者都要”，点 <b class="btn">检查 Zotero 连接</b>，它会逐项检查并告诉你哪里要改。文献默认存到 Zotero 里当前选中的位置。</p>
+<p><strong>Zotero 里已经有的文献</strong>不会重复下载，也不会新建重复条目。“设置 → 保存位置”里有两个选项：</p>
+<ul>
+  <li><strong>条目下没有 PDF 的，下载后补上</strong>（默认打开）：PDF 挂到原有条目下面，和你在 Zotero 里“添加附件”一样。</li>
+  <li><strong>也加进上面的分类</strong>（默认关闭）：已有的文献也放进你选的分类，原来所在的分类不变。适合按课题整理：清单里的文献，不管新下的还是原来就有的，最后都在这个分类里。</li>
+</ul>
+<p>这两项要 <strong>Zotero 10 或更新的版本</strong>，并且要 Zotero 允许本工具修改文库：第一次开始下载时（或在设置里点 <b class="btn">授权…</b>），Zotero 会弹出“本地 API 授权”窗口，点<strong>“始终允许”</strong>即可，只需一次（点“允许”只能用一次，不够用）。以后想收回，在 Zotero 的“设置 → 高级”里点“清除写入授权”；收回后下载照常，只是不再补 PDF、加分类。</p>
 
 <h2>8. 让 AI 助手帮你下载 <small>可选</small></h2>
 <div class="side r">

@@ -75,7 +75,7 @@ $litdl = Join-Path $loc 'app\litdl.cmd'     # 之后用 & $litdl get … ；用 
 
 命令结束时打印“结果汇总”和报告路径（`runs\<run>\state\report.md`）。把汇总转述给用户：完成数、已存在、待确认/待识别、未获取到 PDF、不支持的出版社、缺少 DOI 的行、`get` 中未下载的题目，以及报告路径。
 
-结果含义：完成＝PDF 已核对并保存到用户设置的位置；已存在＝文件夹/Zotero 里已有该 DOI，未重复下载；已存入 Zotero 待识别＝PDF 已存入但 Zotero 未生成题录条目；待确认＝PDF 未通过核对或识别出的 DOI 不一致，需用户查看；学校未订阅该期刊（已确认）＝学校登录有效但出版社仍拒绝；未获取到 PDF＝原因不确定，可重试；超时，已先跳过＝处理太久被自动跳过，可重试。
+结果含义：完成＝PDF 已核对并保存到用户设置的位置；已存在＝文件夹/Zotero 里已有该 DOI，未重复下载（按用户设置，可能已加进所选分类）；Zotero 里已有条目但没有 PDF 的，按设置会下载后补到原条目下，结果为完成；已存入 Zotero 待识别＝PDF 已存入但 Zotero 未生成题录条目；待确认＝PDF 未通过核对或识别出的 DOI 不一致，需用户查看；学校未订阅该期刊（已确认）＝学校登录有效但出版社仍拒绝；未获取到 PDF＝原因不确定，可重试；超时，已先跳过＝处理太久被自动跳过，可重试。
 
 重新运行同一命令只会重试“验证/登录未完成、未获取到 PDF、失败、超时”和未处理的条目；“已手动跳过”“未订阅的出版社”“学校未订阅该期刊（已确认）”不会自动重试。汇报时不要说成会重试。
 
@@ -90,7 +90,8 @@ litdl skip-publisher wiley   # 记住某出版社未订阅（unskip-publisher �
 litdl stop              # 平稳停止当前任务（进度保留）
 litdl show-browser      # 把下载浏览器切到最前
 litdl stop-browser      # 立即关闭下载浏览器
-litdl zotero            # 检查 Zotero 连接，逐项给出要做的事
+litdl zotero            # 检查 Zotero 连接，逐项给出要做的事；也显示“已有文献补 PDF / 加分类”的开关和授权状态
+litdl zotero-auth       # 请 Zotero 允许本工具修改文库（Zotero 10+）：Zotero 弹窗，必须由用户本人点“始终允许”
 litdl clean             # 关闭浏览器并清掉临时内容（保留登录资料与任务记录）
 litdl doctor            # 环境自检，并列出所有文件的位置
 litdl skill             # 显示本说明（litdl skill --path 只显示文件位置）
@@ -102,6 +103,8 @@ litdl browser stop      # 停止正在进行的组件下载（已下载的部分
 litdl setup --proxy direct|system|<地址>   # 下载浏览器的网络（需用户同意）
 litdl setup --component-proxy auto|system|direct|<地址>   # 下载组件、查 DOI 的网络（需用户同意）
 litdl setup --skip-after 10                # 单篇超过 10 分钟先跳过；0＝不限时（需用户同意）
+litdl setup --fill-pdf on|off             # Zotero 里已有但没有 PDF 的：下载后补到原条目下（默认 on；需用户同意）
+litdl setup --add-to-collection on|off    # Zotero 里已有的也加进所选分类（默认 off；需用户同意）
 ```
 
 ## 6. 不要做的事
@@ -111,4 +114,4 @@ litdl setup --skip-after 10                # 单篇超过 10 分钟先跳过；0
 - 不要自己调用 InstSci 命令、不要另开 CloakBrowser；这会造成会话冲突。
 - 不要手动删除数据文件夹里的 `data`、`runs` 或 Zotero storage；临时文件由程序自行清理。
 - 题目匹配不确定时不要猜 DOI。
-- 不要改动用户的清单文件、已有 Zotero 条目或已下载的 PDF。
+- 不要改动用户的清单文件、已有 Zotero 条目或已下载的 PDF。程序按用户设置给已有条目补 PDF、加分类，你不要用别的办法去改；日志里出现“未获 Zotero 授权”时，告诉用户在“设置 → 保存位置”点“授权…”（或运行 `litdl zotero-auth`），由用户在 Zotero 的窗口里点“始终允许”。

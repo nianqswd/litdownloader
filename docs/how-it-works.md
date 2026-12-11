@@ -11,7 +11,7 @@
 | `litdownloader.resolve` | 把一行文字变成 DOI：有 DOI 直接用，没有就按题目查 Crossref |
 | `litdownloader.inputs` | 读 xlsx / csv / tsv / txt 清单，提取并规范 DOI（不依赖第三方库） |
 | `litdownloader.library` | 文件夹库：按“作者_年份_题目”命名，维护索引和 BibTeX / RIS / CSV |
-| `litdownloader.zotero` | Zotero 本地接口：查重、导入、核实、连接检查 |
+| `litdownloader.zotero` | Zotero 本地接口：查重、导入、核实、连接检查；用户授权后给已有条目补 PDF、加分类（`Writer`） |
 | `litdownloader.common` | 数据文件夹位置、文件锁、Windows 桌面/窗口/提示框、在用户桌面启动进程 |
 
 真正访问出版社页面的是 [InstSci](https://github.com/Rimagination/instsci) 的 `PublisherBatchDownloader`；`broker` 继承它并替换了等待人工、取消、登录判断等环节。
@@ -33,6 +33,7 @@
    ├─ instsci\          下载核心的配置、浏览器登录资料（chrome-profile）、学校登录 Cookie
    ├─ broker\           浏览器进程的状态、任务队列、日志（broker.log）
    ├─ lists\            get 命令和界面生成的清单
+   ├─ zotero_write.json Zotero 给本工具的修改授权（本地接口的 key；或用户拒绝/“以后再说”的时间）
    └─ tmp\              本工具和浏览器的临时文件（TEMP/TMP 都指到这里）
 ```
 
@@ -115,6 +116,14 @@ Zotero 是本机接口，从不经过代理。“设置 → 网络”的“测�
 - Zotero 的识别是异步的，有时几分钟后才完成；任务结束前会再看一次。仍未识别的记为“已存入 Zotero，待识别”。
 
 “两者都要”时，某一处已有而另一处没有，只补缺的那一处；文件夹里已有 PDF 时直接用它导入 Zotero，不重新下载。
+
+**Zotero 里已有的文献**（Zotero 10 起本地接口可以写入，要用户授权）：
+
+- 两个开关（`settings.json`）：`zotero_fill_pdf`（默认开）条目下没有 PDF 附件（存储的或链接的）就下载，核对后挂到原条目下；`zotero_add_to_collection`（默认关）把原条目加进所选分类，原有分类保留。
+- 授权：`POST /api/local/authorize`，Zotero 弹出“本地 API 授权”，用户点“始终允许”得到长期 key（“允许”的 key 只能写一次，不保存）。key 存在 `data\zotero_write.json`；写请求带 `Zotero-API-Key` 和 `Zotero-Server-ID`。界面在第一次存入 Zotero 的下载前问一次（“以后再说”或拒绝后不再自动问），设置里可随时“授权…”，命令行 `litdl zotero-auth`。用户在 Zotero 里“清除写入授权”后，任务开始时发现 key 失效（401），这次不补不加，并清掉 key，下次界面会再问。
+- 加分类：读条目（版本号 + 现有分类）→ `PATCH /items/<key>`，`collections` 是完整列表，带 `If-Unmodified-Since-Version`；版本变了（412）就重读再试。
+- 补 PDF：`POST /items` 建附件条目（`imported_file`，父条目 = 原条目）→ `POST /items/<key>/file`（md5、大小）→ 把文件 POST 到返回的上传地址 → 再 `POST /items/<key>/file` 登记 → 按 SHA-256 核对 Zotero 存下的文件。中途出错就删掉这个附件条目。文件名用 Zotero 的样式“作者 - 年份 - 题目.pdf”。
+- 先查“已有”，再看出版社：已有的文献即使出版社不支持或未订阅，也记为“已存在”；还缺 PDF 又下不了的，结果照常（不支持、失败等），说明里写上 Zotero 里已有的条目。
 
 ## 下载节奏
 
