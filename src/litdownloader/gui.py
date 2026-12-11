@@ -48,10 +48,41 @@ ACTIVE = {"waiting", "queued", "downloading", "human", "importing"}
 DONE = {"completed", "existing", "stored_unrecognized", "needs_review", "unsupported", "not_subscribed",
         "not_licensed", "skipped"}
 CREATE_NO_WINDOW = 0x08000000
+# what 更多 → 导出未下载成功的文献 lists, in this order: everything tried that did not end with a saved PDF
+EXPORTED = ("unsupported", "not_subscribed", "not_licensed", "no_access", "auth_pending", "failed", "timeout",
+            "needs_review", "skipped", "notfound", "bad")
 
 
 def label_of(status: str) -> str:
     return STATUS.get(status, ("", status, ""))[1]
+
+
+def export_text(items: list[dict], stamp: str) -> str:
+    """The .txt list of papers the program did not get, so the user can download them by hand."""
+    groups = [(code, [item for item in items if item["status"] == code]) for code in EXPORTED]
+    groups = [(code, group) for code, group in groups if group]
+    lines = [f"文献下载工具：未下载成功的文献，共 {sum(len(g) for _c, g in groups)} 篇（导出于 {stamp}）",
+             "把“链接”复制到浏览器里打开，就能手动下载。", ""]
+    number = 0
+    for code, group in groups:
+        lines += [f"== {label_of(code)}（{len(group)} 篇）==", ""]
+        for item in group:
+            number += 1
+            name = item["title"] or item["query"] or item["raw"]
+            lines.append(f"{number}. {name or item['doi']}")
+            if item["title"] and item["raw"] and not item["doi"]:
+                lines.append(f"   你输入的：{item['raw']}")
+            if item["doi"]:
+                lines += [f"   DOI：{item['doi']}"] if name else []
+                lines.append(f"   链接：https://doi.org/{item['doi']}")
+            source = "，".join(str(x) for x in (item.get("journal"), item.get("year"), item.get("publisher"))
+                              if x and x != "未知")
+            if source:
+                lines.append(f"   出处：{source}")
+            if item.get("message"):
+                lines.append(f"   说明：{item['message']}")
+            lines.append("")
+    return "\n".join(lines)
 
 
 def elide(text: str, limit: int = 40) -> str:
@@ -250,6 +281,7 @@ class App:
         menu.add_separator()
         menu.add_command(label="隐藏日志" if self.log_visible else "显示日志", command=self.toggle_log)
         menu.add_command(label="打开最近一次的报告", command=self.on_report)
+        menu.add_command(label="导出未下载成功的文献…", command=self.on_export)
         menu.add_command(label="显示下载浏览器", command=self.on_show_browser)
         menu.add_separator()
         menu.add_command(label="文件位置…", command=lambda: self.open_settings("places"))
@@ -947,6 +979,25 @@ class App:
             os.startfile(str(report))
         else:
             self.say("还没有报告：任务结束后才会生成。")
+
+    def on_export(self) -> None:
+        items = [item for item in self.items.values() if item["status"] in EXPORTED]
+        if not items:
+            self.say("列表里没有未下载成功的条目，不用导出。")
+            return
+        desktop = Path.home() / "Desktop"
+        path = filedialog.asksaveasfilename(
+            parent=self.root, title="导出未下载成功的文献", defaultextension=".txt",
+            filetypes=[("文本文件", "*.txt")], initialdir=str(desktop if desktop.is_dir() else Path.home()),
+            initialfile=f"未下载成功的文献-{time.strftime('%Y%m%d')}.txt")
+        if not path:
+            return
+        try:  # UTF-8 with BOM and Windows line ends: opens correctly in Notepad on every Windows version
+            Path(path).write_text(export_text(items, time.strftime("%Y-%m-%d %H:%M")), encoding="utf-8-sig")
+        except OSError as exc:
+            self.say(f"导出失败：{exc}")
+            return
+        self.say(f"已导出 {len(items)} 篇到 {path}")
 
     def update_buttons(self) -> None:
         busy = self.busy()
