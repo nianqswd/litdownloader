@@ -69,3 +69,64 @@ def test_task_started_elsewhere_is_shown_but_removed_rows_stay_removed():
     app.remove(app.by_doi["10.1/a"])
     app.apply_records(SNAP)
     assert dois(app) == ["10.1/b"]
+
+
+class FakeZot:
+    """Stands in for the zotero module and one Zotero(collection) object."""
+    WRITE_MIN_VERSION = (10,)
+
+    def __init__(self, has_pdf: bool, collections: list[str], current=(10, 0, 10)):
+        self.has_pdf, self.collections, self.current = has_pdf, collections, current
+        self.collection_name, self.collection_label, self.collection_key = "打印", "打印", ""
+
+    def version(self):
+        return self.current
+
+    def preflight(self):
+        self.collection_key = "COLL"
+
+    def describe_existing(self, item):
+        return {"key": item["key"], "title": "T", "has_pdf": self.has_pdf,
+                "in_collection": self.collection_key in self.collections, "item_link": ""}
+
+
+def todo(monkeypatch, zot, fill=True, add=False, state=None):
+    app = make_app(own_run=False)
+    app.module = lambda name: zot
+    monkeypatch.setattr(gui.common, "zotero_options", lambda: {"fill_pdf": fill, "add_to_collection": add})
+    monkeypatch.setattr(gui.common, "zotero_write_state", lambda: state if state is not None else {"key": "k"})
+    return app.zotero_todo(zot, {"key": "ITEM"})
+
+
+def test_paper_in_zotero_still_needing_work_is_left_for_the_task(monkeypatch):
+    note, adds = todo(monkeypatch, FakeZot(has_pdf=True, collections=["OTHER"]), add=True)
+    assert adds and note == "Zotero 里已有：开始后加进“打印”（不重新下载）"
+    note, adds = todo(monkeypatch, FakeZot(has_pdf=False, collections=["COLL"]), add=True)
+    assert not adds and note.startswith("Zotero 里已有，但没有 PDF：开始后下载并补到原有条目下")
+    note, adds = todo(monkeypatch, FakeZot(has_pdf=False, collections=[]), add=True)
+    assert adds and note.endswith("，再加进“打印”")
+
+
+def test_paper_in_zotero_with_nothing_to_do(monkeypatch):
+    assert todo(monkeypatch, FakeZot(has_pdf=True, collections=["COLL"]), add=True) == ("", False)
+    assert todo(monkeypatch, FakeZot(has_pdf=True, collections=[]), add=False) == ("", False)
+    assert todo(monkeypatch, FakeZot(has_pdf=False, collections=[]), fill=False) == ("", False)
+    assert todo(monkeypatch, FakeZot(has_pdf=False, collections=[]), state={"declined_at": "x"}) == ("", False)
+    assert todo(monkeypatch, FakeZot(has_pdf=False, collections=[], current=(7, 0)), add=True) == ("", False)
+
+
+def test_rows_follow_what_zotero_still_needs():
+    app = make_app(own_run=False)
+    app.set_status = lambda iid, status, message=None: app.items[iid].update(status=status, message=message or "")
+    ready = app.new_item(doi="10.1/a")
+    gone = app.new_item(doi="10.1/b", status="unsupported")
+    pdf_only = app.new_item(doi="10.1/c", status="not_subscribed")
+    marked = app.new_item(doi="10.1/d", status="existing", link="zotero://select/library/items/D")
+    app.on_existing_message(ready, "zotero://select/library/items/A", "A", "Zotero", "加进", True)
+    app.on_existing_message(gone, "zotero://select/library/items/B", "B", "Zotero", "加进", True)
+    app.on_existing_message(pdf_only, "zotero://select/library/items/C", "C", "Zotero", "补 PDF", False)
+    app.on_existing_message(marked, "zotero://select/library/items/D", "D", "Zotero", "补 PDF", False)
+    status = {item["doi"]: item["status"] for item in app.items.values()}
+    assert status == {"10.1/a": "ready", "10.1/b": "ready", "10.1/c": "not_subscribed", "10.1/d": "ready"}
+    app.on_existing_message(ready, "zotero://select/library/items/A", "A", "Zotero")
+    assert app.items[ready]["status"] == "existing"

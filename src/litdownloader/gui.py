@@ -357,6 +357,7 @@ class App:
                 self.root.after(200, lambda: self.open_help("start"))
         else:
             self.say("设置已保存。" + ("正在下载的这篇不受影响，更改从下一篇开始生效。" if changed and self.busy() else ""))
+        self.recheck_existing()
 
     # ------------------------------------------------------------------ background plumbing
     def post(self, *message) -> None:
@@ -395,6 +396,7 @@ class App:
         self.work(self.monitor_loop)
         if not common.setup_done():
             self.root.after(400, self.open_settings)
+        self.recheck_existing()
         for iid, item in list(self.items.items()):  # lookups interrupted by the last close
             if item["status"] == "resolving":
                 self.limited(self.resolve_worker, iid, item["query"])
@@ -552,24 +554,7 @@ class App:
             self.post("publisher", iid, *engine.publisher_of(doi))
         except Exception:
             pass
-        try:  # already stored everywhere the user wants it? then there is nothing to download
-            mode = common.store_mode()
-            filed, matches = None, []
-            if mode != "zotero":
-                library = self.module("library").Library(common.library_dir())
-                filed = library.find(doi)
-            if mode != "folder":
-                zot = self.module("zotero")
-                if zot.ping():
-                    matches = zot.Zotero(common.target_collection()).find_doi(doi)
-            if (mode == "zotero" or filed) and (mode == "folder" or matches):
-                if matches:
-                    self.post("existing", iid, f"zotero://select/library/items/{matches[0]['key']}",
-                              matches[0]["data"].get("title", ""), "Zotero")
-                else:
-                    self.post("existing", iid, str(library.root / filed["file"]), filed.get("title", ""), "文件夹")
-        except Exception:
-            pass
+        self.existing_worker(iid, doi)
         if not has_title:
             try:
                 meta = self.module("resolve").lookup_doi(doi)
@@ -577,6 +562,67 @@ class App:
                 meta = None
             if meta:
                 self.post("meta", iid, meta)
+
+    def existing_worker(self, iid: str, doi: str) -> None:
+        """Already stored everywhere the user wants it? Then there is nothing to download.
+
+        A paper Zotero has may still need the task: its missing PDF filled in, or putting into the chosen
+        collection (when those options are on). Such a row stays “待下载”, with a note saying what will happen.
+        """
+        try:
+            mode = common.store_mode()
+            filed, matches, zotero = None, [], None
+            if mode != "zotero":
+                library = self.module("library").Library(common.library_dir())
+                filed = library.find(doi)
+            if mode != "folder":
+                zot = self.module("zotero")
+                if zot.ping():
+                    zotero = zot.Zotero(common.target_collection())
+                    matches = zotero.find_doi(doi)
+            if (mode == "zotero" or filed) and (mode == "folder" or matches):
+                if matches:
+                    note, add = self.zotero_todo(zotero, matches[0])
+                    self.post("existing", iid, f"zotero://select/library/items/{matches[0]['key']}",
+                              matches[0]["data"].get("title", ""), "Zotero", note, add)
+                else:
+                    self.post("existing", iid, str(library.root / filed["file"]), filed.get("title", ""), "文件夹")
+        except Exception:
+            pass
+
+    def zotero_todo(self, zotero, item: dict) -> tuple[str, bool]:
+        """What a task would still do to this paper Zotero already has: (note for its row, adds to collection).
+
+        ("", False) when nothing: both options off, Zotero older than 10, or the user said no to Zotero's question.
+        """
+        zot = self.module("zotero")
+        options, state = common.zotero_options(), common.zotero_write_state()
+        if (not any(options.values()) or (not state.get("key") and state.get("declined_at"))
+                or zot.version() < zot.WRITE_MIN_VERSION):
+            return "", False
+        try:
+            zotero.preflight()  # finds the chosen collection
+            label = zotero.collection_label or "我的文库"
+        except Exception:  # the task reports what is wrong; until then assume the paper is not in it
+            zotero.collection_key, label = "?", zotero.collection_name or "所选分类"
+        info = zotero.describe_existing(item)
+        fill = options["fill_pdf"] and not info["has_pdf"]
+        add = options["add_to_collection"] and not info["in_collection"]
+        if fill and add:
+            return f"Zotero 里已有，但没有 PDF：开始后下载并补到原有条目下，再加进“{label}”", True
+        if fill:
+            return "Zotero 里已有，但没有 PDF：开始后下载并补到原有条目下（不新建条目）", False
+        if add:
+            return f"Zotero 里已有：开始后加进“{label}”（不重新下载）", True
+        return "", False
+
+    def recheck_existing(self) -> None:
+        """Rows marked 已有 from Zotero may have work again: an option turned on, permission granted, PDF removed."""
+        if common.store_mode() == "folder" or not any(common.zotero_options().values()):
+            return
+        for iid, item in list(self.items.items()):
+            if item["status"] == "existing" and item["doi"] and item["link"].startswith("zotero://"):
+                self.limited(self.existing_worker, iid, item["doi"])
 
     def title_worker(self, iid: str, doi: str) -> None:
         meta = self.module("resolve").lookup_doi(doi)
@@ -624,14 +670,21 @@ class App:
         self.refresh(iid)
         self.schedule_save()
 
-    def on_existing_message(self, iid: str, link: str, title: str, where: str) -> None:
+    def on_existing_message(self, iid: str, link: str, title: str, where: str, todo: str = "",
+                            adds: bool = False) -> None:
         item = self.items.get(iid)
-        if item is None or item["status"] not in ("ready", "unsupported", "not_subscribed"):
+        if item is None or item["status"] not in ("ready", "unsupported", "not_subscribed", "existing"):
             return
         item["link"] = link
         item["title"] = item["title"] or title
-        self.set_status(iid, "existing", f"{where}里已经有这篇，不会重复下载（双击可打开）")
+        if todo:
+            # Left for the task. A publisher we cannot download from still gets the paper into the collection.
+            if item["status"] in ("ready", "existing") or adds:
+                self.set_status(iid, "ready", todo)
+        elif item["status"] != "existing":
+            self.set_status(iid, "existing", f"{where}里已经有这篇，不会重复下载（双击可打开）")
         self.refresh(iid)
+        self.schedule_save()
 
     def on_schools_message(self, names: list) -> None:
         self.schools = names
@@ -901,6 +954,9 @@ class App:
         choosing = sum(1 for item in self.items.values() if item["status"] == "choose")
         if not ready:
             hints = []
+            have = sum(1 for item in self.items.values() if item["status"] == "existing")
+            if have:
+                hints.append(f"{have} 条已经有了，也没有要补的 PDF 或要加进的分类")
             if resolving:
                 hints.append(f"{resolving} 条还在查找 DOI，稍等几秒")
             if choosing:
