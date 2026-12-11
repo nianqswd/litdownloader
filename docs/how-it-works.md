@@ -123,6 +123,7 @@ Zotero 是本机接口，从不经过代理。“设置 → 网络”的“测�
 - 授权：`POST /api/local/authorize`，Zotero 弹出“本地 API 授权”，用户点“始终允许”得到长期 key（“允许”的 key 只能写一次，不保存）。key 存在 `data\zotero_write.json`；写请求带 `Zotero-API-Key` 和 `Zotero-Server-ID`。界面在第一次存入 Zotero 的下载前问一次（“以后再说”或拒绝后不再自动问），设置里可随时“授权…”，命令行 `litdl zotero-auth`。用户在 Zotero 里“清除写入授权”后，任务开始时发现 key 失效（401），这次不补不加，并清掉 key，下次界面会再问。
 - 加分类：读条目（版本号 + 现有分类）→ `PATCH /items/<key>`，`collections` 是完整列表，带 `If-Unmodified-Since-Version`；版本变了（412）就重读再试。
 - 补 PDF：`POST /items` 建附件条目（`imported_file`，父条目 = 原条目）→ `POST /items/<key>/file`（md5、大小）→ 把文件 POST 到返回的上传地址 → 再 `POST /items/<key>/file` 登记 → 按 SHA-256 核对 Zotero 存下的文件。中途出错就删掉这个附件条目。文件名用 Zotero 的样式“作者 - 年份 - 题目.pdf”。
+- 列表窗口加入一行时也查一次（`gui.existing_worker` / `zotero_todo`）：Zotero 里已有、按开关还要补 PDF 或加分类的，这一行保持“待下载”，说明写开始后要做什么；什么都不用做的才标“已有”。“开始下载”只把“待下载”的行交给任务，所以这一步决定了已有文献会不会被处理（全标成“已有”就什么都不会发生）。打开窗口、保存设置后重查标为“已有”的行（`recheck_existing`）。改这部分时要从界面测一遍，不能只测 `litdl run`。
 - 先查“已有”，再看出版社：已有的文献即使出版社不支持或未订阅，也记为“已存在”；还缺 PDF 又下不了的，结果照常（不支持、失败等），说明里写上 Zotero 里已有的条目。
 
 ## 下载节奏
