@@ -6,6 +6,7 @@ windows look the same at 100 %, 150 % or 200 % scaling. Fonts are in points and 
 from __future__ import annotations
 
 import ctypes
+import math
 import re
 import tkinter as tk
 from ctypes import wintypes
@@ -26,6 +27,66 @@ P = {
     "info_bg": "#eaf1ff", "info_fg": "#1e3a8a", "info_line": "#b6cdfa",
     "code_bg": "#f1f3f6",
 }
+
+
+def _mix(a: str, b: str, amount: float) -> str:
+    """Colour `a` moved towards `b` by `amount` (0…1)."""
+    ca, cb = ([int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in (a, b))
+    return "#%02x%02x%02x" % tuple(round(x + (y - x) * amount) for x, y in zip(ca, cb))
+
+
+def _to_segment(x: float, y: float, a: tuple, b: tuple) -> float:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    t = max(0.0, min(1.0, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy)))
+    return math.hypot(x - a[0] - t * dx, y - a[1] - t * dy)
+
+
+def checkbox_image(root: tk.Misc, size: int, fill: str, border: str, tick: str = "") -> tk.PhotoImage:
+    """A rounded square with an optional tick, smoothed by hand and laid onto the window background."""
+    radius, line, stroke = max(2.0, size * 0.2), max(1.0, size / 14), max(1.6, size * 0.13)
+    corner = [(size * x, size * y) for x, y in ((0.25, 0.52), (0.43, 0.70), (0.76, 0.33))]
+    rows = []
+    for y in range(size):
+        row = []
+        for x in range(size):
+            cx, cy = x + 0.5, y + 0.5
+            qx, qy = abs(cx - size / 2) - (size / 2 - radius), abs(cy - size / 2) - (size / 2 - radius)
+            edge = math.hypot(max(qx, 0.0), max(qy, 0.0)) + min(max(qx, qy), 0.0) - radius  # < 0 inside
+            inside = min(1.0, max(0.0, 0.5 - edge - line))
+            colour = _mix(border, fill, inside)
+            if tick:
+                near = min(_to_segment(cx, cy, corner[0], corner[1]), _to_segment(cx, cy, corner[1], corner[2]))
+                colour = _mix(colour, tick, min(1.0, max(0.0, stroke / 2 + 0.5 - near)) * inside)
+            row.append(_mix(P["bg"], colour, min(1.0, max(0.0, 0.5 - edge))))
+        rows.append("{" + " ".join(row) + "}")
+    image = tk.PhotoImage(master=root, width=size, height=size)
+    image.put(" ".join(rows))
+    return image
+
+
+def tick_checkboxes(root: tk.Misc, style: ttk.Style, px) -> None:
+    """Checkbuttons show a tick (✓) when chosen: clam draws a cross, which reads as “not chosen”."""
+    if "Tick.Checkbutton.indicator" in style.element_names():  # set up before in this process
+        return
+    size = px(15)
+    images = {
+        "off": checkbox_image(root, size, P["surface"], P["border_strong"]),
+        "off_active": checkbox_image(root, size, P["surface"], P["accent"]),
+        "off_pressed": checkbox_image(root, size, P["accent_soft"], P["accent"]),
+        "off_disabled": checkbox_image(root, size, P["bg"], P["border"]),
+        "on": checkbox_image(root, size, P["accent"], P["accent"], "#ffffff"),
+        "on_pressed": checkbox_image(root, size, P["accent_pressed"], P["accent_pressed"], "#ffffff"),
+        "on_disabled": checkbox_image(root, size, P["accent_disabled"], P["accent_disabled"], "#ffffff"),
+    }
+    root._checkbox_images = images  # Tk forgets images that Python no longer references
+    style.element_create("Tick.Checkbutton.indicator", "image", images["off"],
+                         ("disabled", "selected", images["on_disabled"]), ("disabled", images["off_disabled"]),
+                         ("pressed", "selected", images["on_pressed"]), ("selected", images["on"]),
+                         ("pressed", images["off_pressed"]), ("active", images["off_active"]),
+                         width=size + px(7), sticky="w")
+    style.layout("TCheckbutton", [("Checkbutton.padding", {"sticky": "nswe", "children": [
+        ("Tick.Checkbutton.indicator", {"side": "left", "sticky": ""}),
+        ("Checkbutton.focus", {"side": "left", "sticky": "w", "children": [("Checkbutton.label", {"sticky": "nswe"})]})]})])
 
 
 class Scale:
@@ -109,6 +170,7 @@ def apply_theme(root: tk.Tk, px: Scale) -> None:
                   indicatorbackground=[("disabled", P["bg"]), ("pressed", P["accent_soft"])],
                   upperbordercolor=[("selected", P["accent"]), ("active", P["accent"])],
                   lowerbordercolor=[("selected", P["accent"]), ("active", P["accent"])])
+    tick_checkboxes(root, style, px)
 
     style.configure("Treeview", background=P["surface"], fieldbackground=P["surface"], foreground=P["text"],
                     rowheight=px(30), borderwidth=0, bordercolor=P["border"], **flat)
